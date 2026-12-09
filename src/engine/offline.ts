@@ -24,6 +24,7 @@ export function simulateOfflineProgress(
   const hasAnyActiveTask =
     Object.keys(initialState.activeWorkSlots).length > 0 ||
     Object.keys(initialState.activeExpeditions).length > 0 ||
+    initialState.activeCommissions.length > 0 ||
     initialState.activeWorkshop !== null ||
     initialState.farmPlots.some((p) => p.cropTaskId !== null);
 

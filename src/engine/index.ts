@@ -6,6 +6,7 @@ export * from './satiety';
 export * from './workEfficiency';
 export * from './farming';
 export * from './scavenging';
+export * from './commission';
 export * from './combat';
 export * from './tick';
 export * from './offline';

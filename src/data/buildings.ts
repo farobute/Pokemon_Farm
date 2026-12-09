@@ -187,4 +187,32 @@ export const BUILDINGS_REGISTRY: Readonly<Record<string, BuildingDefinition>> = 
       ],
     ],
   },
+
+  commission_station: {
+    id: 'commission_station',
+    name: '生态委托通讯站',
+    icon: '🕊️',
+    description:
+      '架设远程信鸽与生态电台，每升 1 级增加委托板同时刷新数量（基础 3 个→最高 5 个）、提升委托派遣速度 10%，并在 Lv.2 解锁同时派遣 2 项委托！',
+    maxLevel: 3,
+    requiredConstructionLevel: 2,
+    baseBuildDurationMs: 5500,
+    playerExpPerLevel: 50,
+    effectType: 'commission_capacity',
+    effectValuePerLevel: 10,
+    costsByLevel: [
+      [
+        { itemId: 'soft_wood', quantity: 12 },
+        { itemId: 'copper_ore', quantity: 6 },
+      ],
+      [
+        { itemId: 'sturdy_oak', quantity: 16 },
+        { itemId: 'iron_ore', quantity: 8 },
+      ],
+      [
+        { itemId: 'iron_pine', quantity: 18 },
+        { itemId: 'star_crystal', quantity: 4 },
+      ],
+    ],
+  },
 };

@@ -168,6 +168,45 @@ export interface ActiveWorkshopTask {
   remainingCount: number | null;
 }
 
+/** 委托品级 */
+export type CommissionTier = 'common' | 'rare' | 'urgent';
+
+/** 野生宝可梦委托模板定义（约30分钟长周期派遣） */
+export interface CommissionTemplateDefinition {
+  readonly id: string;
+  readonly title: string;
+  readonly requesterName: string;
+  readonly icon: string;
+  readonly description: string;
+  readonly tier: CommissionTier;
+  readonly requiredPlayerLevel: number;
+  readonly baseDurationMs: number; // 约 25~35 分钟
+  readonly satietyCost: number;
+  readonly requiredItems: readonly { readonly itemId: string; readonly quantity: number }[];
+  readonly rewardEcologyPoints: number;
+  readonly rewardPlayerExp: number;
+  readonly rewardPokemonExp: number;
+  readonly rewardItems: readonly DropTableEntry[];
+}
+
+/** 委托板上生成的待接取委托实例 */
+export interface CommissionOffer {
+  offerId: string;
+  templateId: string;
+  tier: CommissionTier;
+  createdAtMs: number;
+}
+
+/** 正在执行的委托派遣状态 */
+export interface ActiveCommissionState {
+  commissionId: string;
+  offerId: string;
+  templateId: string;
+  assignedPokemonUid: string;
+  progressMs: number;
+  pausedReason?: 'starving';
+}
+
 /** 近期农场动态日志条目 */
 export interface ActivityLogEntry {
   id: string;

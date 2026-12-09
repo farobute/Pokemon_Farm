@@ -91,6 +91,13 @@ const NAV_ITEMS: readonly NavEntry[] = [
     skillCategory: 'psychic',
   },
   {
+    id: 'commission',
+    label: '生态委托',
+    group: '野外与生产',
+    icon: Compass,
+    skillCategory: 'commission',
+  },
+  {
     id: 'exploration',
     label: '无人区探险',
     group: '野外与生产',
@@ -130,6 +137,7 @@ export function Sidebar({ onOpenSaveModal }: { onOpenSaveModal: () => void }) {
   const playerSkills = useGameStore((s) => s.playerSkills);
   const activeWorkSlots = useGameStore((s) => s.activeWorkSlots);
   const activeExpeditions = useGameStore((s) => s.activeExpeditions);
+  const activeCommissions = useGameStore((s) => s.activeCommissions);
   const activeWorkshop = useGameStore((s) => s.activeWorkshop);
   const farmPlots = useGameStore((s) => s.farmPlots);
   const ecologyPoints = useGameStore((s) => s.ecologyPoints);
@@ -155,6 +163,7 @@ export function Sidebar({ onOpenSaveModal }: { onOpenSaveModal: () => void }) {
   const isCategoryRunning = (cat?: WorkCategory): boolean => {
     if (!cat) return false;
     if (cat === 'farming') return farmPlots.some((p) => p.cropTaskId !== null);
+    if (cat === 'commission') return activeCommissions.length > 0;
     if (cat === 'exploration') return Object.keys(activeExpeditions).length > 0;
     if (cat === 'crafting' || cat === 'cooking' || cat === 'construction') {
       return activeWorkshop?.category === cat;
@@ -269,6 +278,7 @@ export function Sidebar({ onOpenSaveModal }: { onOpenSaveModal: () => void }) {
 export function TopActivityBar() {
   const activeWorkSlots = useGameStore((s) => s.activeWorkSlots);
   const activeExpeditions = useGameStore((s) => s.activeExpeditions);
+  const activeCommissions = useGameStore((s) => s.activeCommissions);
   const activeWorkshop = useGameStore((s) => s.activeWorkshop);
   const farmPlots = useGameStore((s) => s.farmPlots);
   const farmSupervisorUid = useGameStore((s) => s.farmSupervisorUid);
@@ -296,7 +306,11 @@ export function TopActivityBar() {
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/60 px-6 py-2.5 text-xs">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium text-slate-400">并行挂机线程：</span>
-        {workList.length === 0 && !mainExp && !activeWorkshop && activeFarmCount === 0 && (
+        {workList.length === 0 &&
+          !mainExp &&
+          !activeWorkshop &&
+          activeFarmCount === 0 &&
+          activeCommissions.length === 0 && (
           <span className="text-slate-500">
             当前暂无运行中的任务（可在左侧选择野外生产、无人区探险或工坊开始挂机）
           </span>
@@ -348,6 +362,18 @@ export function TopActivityBar() {
             <span>
               探险：{mainExp.squadPokemonUids.map(formatPokemonTag).join('、')}
               {mainExp.pausedReason === 'starving' ? ' [饥饿]' : ''}
+            </span>
+          </button>
+        )}
+        {activeCommissions.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('commission')}
+            className="flex items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-indigo-300 hover:bg-indigo-500/20"
+          >
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-400" />
+            <span>
+              生态委托 ({activeCommissions.length}项飞行中)
             </span>
           </button>
         )}

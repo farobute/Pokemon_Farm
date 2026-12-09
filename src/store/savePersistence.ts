@@ -1,4 +1,8 @@
-import { getMaxFarmPlots, normalizeFarmPlots } from '@/engine';
+import {
+  generateCommissionBoard,
+  getMaxFarmPlots,
+  normalizeFarmPlots,
+} from '@/engine';
 import {
   CURRENT_SAVE_VERSION,
   type FarmPlotState,
@@ -17,6 +21,7 @@ export const ALL_WORK_CATEGORIES: readonly WorkCategory[] = [
   'fishing',
   'psychic',
   'scavenging',
+  'commission',
   'exploration',
   'cooking',
   'crafting',
@@ -72,6 +77,8 @@ export function createInitialGameState(nowMs = Date.now()): GameSaveState {
     ],
     farmSupervisorUid: null,
     psychicSchools: {},
+    commissionBoard: generateCommissionBoard(1, {}, nowMs),
+    activeCommissions: [],
     buildings: {},
     activeWorkSlots: {},
     activeExpeditions: {},
@@ -207,6 +214,13 @@ export function migrateSaveData(raw: unknown, nowMs = Date.now()): GameSaveState
       obj.psychicSchools && typeof obj.psychicSchools === 'object'
         ? (obj.psychicSchools as GameSaveState['psychicSchools'])
         : {},
+    commissionBoard:
+      Array.isArray(obj.commissionBoard) && obj.commissionBoard.length > 0
+        ? (obj.commissionBoard as GameSaveState['commissionBoard'])
+        : generateCommissionBoard(mergedSkills.commission.level, migratedBuildings, nowMs),
+    activeCommissions: Array.isArray(obj.activeCommissions)
+      ? (obj.activeCommissions as GameSaveState['activeCommissions'])
+      : [],
     buildings: migratedBuildings,
     activeWorkSlots: migratedWorkSlots,
     activeExpeditions:
@@ -251,6 +265,8 @@ export function extractPureSaveState(state: GameSaveState): GameSaveState {
     farmPlots: state.farmPlots,
     farmSupervisorUid: state.farmSupervisorUid,
     psychicSchools: state.psychicSchools,
+    commissionBoard: state.commissionBoard,
+    activeCommissions: state.activeCommissions,
     buildings: state.buildings,
     activeWorkSlots: state.activeWorkSlots,
     activeExpeditions: state.activeExpeditions,

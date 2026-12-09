@@ -242,6 +242,15 @@ export const ITEMS_REGISTRY: Readonly<Record<string, ItemDefinition>> = {
     tier: 'epic',
     description: '幻影之力共鸣产出的幽邃碎片，用于洗练与强化幻影之力全局词条。',
   },
+  legendary_beacon: {
+    id: 'legendary_beacon',
+    name: '秘境传说信标',
+    icon: '🌟',
+    category: 'material',
+    tier: 'legendary',
+    description:
+      '通过高阶野生委托获得的神秘线索信标。在背包中使用即可直接召唤 1 只尚未收录的稀有/传说藏品宝可梦并发起收服！',
+  },
 
   // ================= 精灵球 =================
   poke_ball: {

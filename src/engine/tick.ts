@@ -1,5 +1,6 @@
 import { SPECIAL_COLLECTIONS_REGISTRY } from '@/data/auras';
 import { BUILDINGS_REGISTRY } from '@/data/buildings';
+import { COMMISSIONS_REGISTRY } from '@/data/commissions';
 import { ITEMS_REGISTRY } from '@/data/items';
 import { PSYCHIC_SCHOOLS_REGISTRY } from '@/data/psychic';
 import { RECIPES_REGISTRY } from '@/data/recipes';
@@ -21,6 +22,9 @@ import {
   getMaxPartyCapacity,
   getMaxWarehouseCapacity,
 } from './capacity';
+import {
+  calculateCommissionStats,
+} from './commission';
 import {
   calculatePassiveFarmPlotStats,
   normalizeFarmPlots,
@@ -151,6 +155,7 @@ export function advanceGameTick(
   const buildings = { ...state.buildings };
   const activeWorkSlots = { ...state.activeWorkSlots };
   const activeExpeditions = { ...state.activeExpeditions };
+  const nextActiveCommissions: typeof state.activeCommissions = [];
   let activeWorkshop = state.activeWorkshop ? { ...state.activeWorkshop } : null;
   let farmPlots = normalizeFarmPlots(state.farmPlots, getMaxFarmPlots(buildings));
   let farmSupervisorUid =
@@ -816,6 +821,108 @@ export function advanceGameTick(
     };
   }
 
+  // ================= 2.5 野生宝可梦委托（约30分钟长途派遣） =================
+  for (const comm of state.activeCommissions) {
+    const tpl = COMMISSIONS_REGISTRY[comm.templateId];
+    let courier = pokemonById[comm.assignedPokemonUid];
+
+    if (!tpl || !courier || !state.partyUids.includes(courier.uid)) {
+      continue;
+    }
+
+    if (courier.currentSatiety <= 0) {
+      const eatRes = tryAutoEat(courier, inventory, nowMs);
+      courier = eatRes.pokemon;
+      inventory = eatRes.inventory;
+      pokemonById[courier.uid] = courier;
+    }
+
+    if (courier.currentSatiety <= 0) {
+      nextActiveCommissions.push({
+        ...comm,
+        pausedReason: 'starving',
+      });
+      continue;
+    }
+
+    const commSkill = playerSkills.commission;
+    const masteryEntry = getMasteryEntry(masteryById, tpl.id);
+    const commGlobal = getGlobalBonusSummary(
+      {
+        partyUids: state.partyUids,
+        pokemonById,
+        collectedSpecialIds: Array.from(collectedSpecialSet),
+        psychicSchools: state.psychicSchools,
+      },
+      'commission',
+    );
+    const stats = calculateCommissionStats(
+      tpl,
+      courier,
+      nowMs,
+      commSkill.level,
+      masteryEntry.level,
+      buildings,
+      commGlobal,
+    );
+
+    const nextProgress = comm.progressMs + deltaMs;
+    if (nextProgress >= stats.effectiveDurationMs) {
+      // 委托完成结算
+      ecologyPoints += tpl.rewardEcologyPoints;
+      rollDropTable(tpl.rewardItems, 0, inventory, rng);
+
+      const pExp = applyExpGain(
+        commSkill.level,
+        commSkill.exp,
+        tpl.rewardPlayerExp,
+        MAX_PLAYER_SKILL_LEVEL,
+      );
+      playerSkills.commission = { ...commSkill, level: pExp.level, exp: pExp.exp };
+
+      const mGain = calculateMasteryExpGain(
+        tpl.baseDurationMs,
+        stats.masteryExpBonusPct,
+      );
+      masteryById = applyMasteryExpGain(masteryById, tpl.id, mGain).masteryById;
+
+      const pokeExp = applyExpGain(
+        courier.level,
+        courier.exp,
+        tpl.rewardPokemonExp * stats.expMultiplier,
+        MAX_POKEMON_LEVEL,
+      );
+      const satRes = deductSatietyWithAutoEat(
+        {
+          ...courier,
+          level: pokeExp.level,
+          exp: pokeExp.exp,
+          assignedSlotId:
+            courier.assignedSlotId === `commission:${comm.commissionId}`
+              ? null
+              : courier.assignedSlotId,
+        },
+        inventory,
+        stats.effectiveSatietyCost,
+        nowMs,
+      );
+      pokemonById[courier.uid] = satRes.pokemon;
+      inventory = satRes.inventory;
+
+      const spName = SPECIES_REGISTRY[courier.speciesId]?.name ?? courier.speciesId;
+      pushLog(
+        'craft',
+        `🕊️ ${spName} 完成了委托【${tpl.title}】，带回 +${tpl.rewardEcologyPoints} 生态点数与丰厚报酬！`,
+      );
+    } else {
+      nextActiveCommissions.push({
+        ...comm,
+        progressMs: nextProgress,
+        pausedReason: undefined,
+      });
+    }
+  }
+
   // ================= 3. 玩家工坊与建造队列推进 =================
   if (activeWorkshop) {
     const wCat = activeWorkshop.category;
@@ -1036,6 +1143,7 @@ export function advanceGameTick(
     buildings,
     activeWorkSlots,
     activeExpeditions,
+    activeCommissions: nextActiveCommissions,
     activeWorkshop,
     activityLogs: mergedLogs,
   };

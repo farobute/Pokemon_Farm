@@ -1,18 +1,20 @@
 import type { BuildingState } from './building';
 import type { PokemonInstance, WorkCategory, WorkshopCategory } from './pokemon';
 import type {
+  ActiveCommissionState,
   ActiveExpeditionState,
   ActiveWorkSlot,
   ActiveWorkshopTask,
   ActivityLogEntry,
   AutoCatchPolicy,
+  CommissionOffer,
   FarmPlotState,
   MasteryEntryState,
   PlayerSkillState,
   PsychicSchoolState,
 } from './work';
 
-export const CURRENT_SAVE_VERSION = 6;
+export const CURRENT_SAVE_VERSION = 7;
 
 export interface GameSaveState {
   version: number;
@@ -43,6 +45,10 @@ export interface GameSaveState {
   farmSupervisorUid: string | null;
   /** 超能力各流派全局增益词条洗练与强化状态 */
   psychicSchools: Record<string, PsychicSchoolState>;
+  /** 委托板当前刷新的野生求助单列表 */
+  commissionBoard: CommissionOffer[];
+  /** 正在执行中的长途委托派遣列表 */
+  activeCommissions: ActiveCommissionState[];
   /** 已建成的农场设施状态 */
   buildings: Record<string, BuildingState>;
   /** 当前并行运转的野外工作槽位 */

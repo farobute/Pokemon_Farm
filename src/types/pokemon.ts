@@ -38,8 +38,12 @@ export type WorkshopCategory =
   | 'crafting'     // 加工
   | 'construction';// 建造
 
-/** 全部工作与农场主技能大类 */
-export type WorkCategory = FieldWorkCategory | 'exploration' | WorkshopCategory;
+/** 全部12项工作与农场主技能大类 */
+export type WorkCategory =
+  | FieldWorkCategory
+  | 'exploration'
+  | 'commission'
+  | WorkshopCategory;
 
 /** 特性效果修正类型 */
 export type TraitModifierType =

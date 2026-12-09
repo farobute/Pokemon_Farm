@@ -58,6 +58,14 @@ export const TEAM_AURAS_REGISTRY: Readonly<Record<string, TeamAuraDefinition>> =
     speedBonusPct: 15,
     doubleDropChance: 0,
   },
+  tailwind_cruise: {
+    id: 'tailwind_cruise',
+    name: '顺风巡航',
+    description: '全队生态委托派遣与无人区探险速度 +18%',
+    targetWorks: ['commission', 'exploration'],
+    speedBonusPct: 18,
+    doubleDropChance: 0,
+  },
 };
 
 /** 无进化稀有生态与传说/幻之藏品宝可梦注册表（不占仓库，激活永久全局被动增益） */

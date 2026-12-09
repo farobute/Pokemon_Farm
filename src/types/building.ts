@@ -6,6 +6,7 @@ export type BuildingEffectType =
   | 'warehouse_capacity'      // 扩充宝可梦仓库容量上限（基础 25 -> 最高 125）
   | 'unlock_crafting_tier'    // 解锁高阶道具加工配方与工坊基础加速
   | 'unlock_cooking_tier'     // 解锁高阶料理配方与厨房基础加速
+  | 'commission_capacity'     // 扩充委托板容量与委托派遣槽位/速度
   | 'global_work_speed_pct';  // 全局生产工作速度加成 (%)
 
 export interface BuildingDefinition {

@@ -6,6 +6,7 @@ export * from './items';
 export * from './tasks';
 export * from './psychic';
 export * from './scavenging';
+export * from './commissions';
 export * from './recipes';
 export * from './zones';
 export * from './buildings';

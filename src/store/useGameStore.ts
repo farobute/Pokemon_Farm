@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import {
   BUILDINGS_REGISTRY,
+  COMMISSIONS_REGISTRY,
   EXPLORATION_ZONES_REGISTRY,
   GATHERING_TASKS_REGISTRY,
   INNATE_TRAITS_REGISTRY,
@@ -8,6 +9,7 @@ import {
   PSYCHIC_SCHOOLS_REGISTRY,
   RECIPES_REGISTRY,
   SCAVENGING_SITES_REGISTRY,
+  SPECIAL_COLLECTIONS_REGISTRY,
   SPECIES_REGISTRY,
 } from '@/data';
 import {
@@ -21,9 +23,11 @@ import {
   ECOLOGY_WAREHOUSE_EXPANSION_STEP,
   evolvePokemonInstance,
   feedPokemonDish,
+  generateCommissionBoard,
   getBuildingLevel,
   getEcologyWarehouseExpansionCost,
   getMasteryEntry,
+  getMaxActiveCommissions,
   getMaxFarmPlots,
   getMaxPartyCapacity,
   hasRequiredItems,
@@ -67,6 +71,7 @@ function detachPokemonFromAllJobs(
   | 'activeExpeditions'
   | 'workshopAssistants'
   | 'farmSupervisorUid'
+  | 'activeCommissions'
 > {
   const pokemonById = { ...state.pokemonById };
   const activeWorkSlots = { ...state.activeWorkSlots };
@@ -74,6 +79,9 @@ function detachPokemonFromAllJobs(
   const workshopAssistants = { ...state.workshopAssistants };
   const farmSupervisorUid =
     state.farmSupervisorUid === pokemonUid ? null : state.farmSupervisorUid;
+  const activeCommissions = state.activeCommissions.filter(
+    (c) => c.assignedPokemonUid !== pokemonUid,
+  );
 
   for (const [slotId, slot] of Object.entries(activeWorkSlots)) {
     if (slot.assignedPokemonUid === pokemonUid) {
@@ -109,6 +117,7 @@ function detachPokemonFromAllJobs(
     activeExpeditions,
     workshopAssistants,
     farmSupervisorUid,
+    activeCommissions,
   };
 }
 
@@ -138,6 +147,12 @@ export interface GameStore extends GameSaveState {
   // 超能力共鸣词条洗练与升级
   rerollPsychicSlot: (schoolId: string, slotIndex: number) => void;
   upgradePsychicSlot: (schoolId: string, slotIndex: number) => void;
+
+  // 野生宝可梦30分钟委托派遣与传说信标
+  refreshCommissionBoard: () => void;
+  acceptCommission: (offerId: string, courierUid: string) => void;
+  cancelCommission: (commissionId: string) => void;
+  activateLegendaryBeacon: () => void;
 
   // 无人区探险与自动投球
   startExpedition: (zoneId: string, squadPokemonUids: string[]) => void;
@@ -490,6 +505,155 @@ export const useGameStore = create<GameStore>((set, get) => ({
           ...state.psychicSchools,
           [schoolId]: { schoolId, slotRanks: nextRanks },
         },
+      };
+    }),
+
+  refreshCommissionBoard: () =>
+    set((state) => ({
+      commissionBoard: generateCommissionBoard(
+        state.playerSkills.commission.level,
+        state.buildings,
+        Date.now(),
+      ),
+    })),
+
+  acceptCommission: (offerId, courierUid) =>
+    set((state) => {
+      const offer = state.commissionBoard.find((o) => o.offerId === offerId);
+      const tpl = offer ? COMMISSIONS_REGISTRY[offer.templateId] : null;
+      const courier = state.pokemonById[courierUid];
+      if (!offer || !tpl || !courier || !state.partyUids.includes(courierUid)) {
+        return state;
+      }
+      if (!canPokemonPerformWork(courier, 'commission')) return state;
+      if (state.playerSkills.commission.level < tpl.requiredPlayerLevel) return state;
+      if (state.activeCommissions.length >= getMaxActiveCommissions(state.buildings)) {
+        return state;
+      }
+      if (!hasRequiredItems(state.inventory, tpl.requiredItems)) return state;
+
+      // 扣除委托所需物资
+      const inventory = { ...state.inventory };
+      for (const req of tpl.requiredItems) {
+        const next = (inventory[req.itemId] ?? 0) - req.quantity;
+        if (next <= 0) {
+          delete inventory[req.itemId];
+        } else {
+          inventory[req.itemId] = next;
+        }
+      }
+
+      const cleaned = detachPokemonFromAllJobs(state, courierUid);
+      const commissionId = `comm-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+      const pokemonById = {
+        ...cleaned.pokemonById,
+        [courierUid]: {
+          ...cleaned.pokemonById[courierUid]!,
+          assignedSlotId: `commission:${commissionId}`,
+        },
+      };
+
+      const remainingBoard = state.commissionBoard.filter((o) => o.offerId !== offerId);
+      const nextBoard =
+        remainingBoard.length > 0
+          ? remainingBoard
+          : generateCommissionBoard(
+              state.playerSkills.commission.level,
+              state.buildings,
+              Date.now(),
+            );
+
+      return {
+        ...cleaned,
+        inventory,
+        pokemonById,
+        commissionBoard: nextBoard,
+        activeCommissions: [
+          ...cleaned.activeCommissions,
+          {
+            commissionId,
+            offerId: offer.offerId,
+            templateId: tpl.id,
+            assignedPokemonUid: courierUid,
+            progressMs: 0,
+          },
+        ],
+      };
+    }),
+
+  cancelCommission: (commissionId) =>
+    set((state) => {
+      const target = state.activeCommissions.find(
+        (c) => c.commissionId === commissionId,
+      );
+      if (!target) return state;
+      const pokemonById = { ...state.pokemonById };
+      const p = pokemonById[target.assignedPokemonUid];
+      if (p && p.assignedSlotId === `commission:${commissionId}`) {
+        pokemonById[p.uid] = { ...p, assignedSlotId: null };
+      }
+      return {
+        pokemonById,
+        activeCommissions: state.activeCommissions.filter(
+          (c) => c.commissionId !== commissionId,
+        ),
+      };
+    }),
+
+  activateLegendaryBeacon: () =>
+    set((state) => {
+      const have = state.inventory['legendary_beacon'] ?? 0;
+      if (have <= 0) return state;
+
+      const inventory = { ...state.inventory };
+      if (have <= 1) {
+        delete inventory['legendary_beacon'];
+      } else {
+        inventory['legendary_beacon'] = have - 1;
+      }
+
+      const uncollected = Object.keys(SPECIAL_COLLECTIONS_REGISTRY).filter(
+        (id) => !state.collectedSpecialIds.includes(id),
+      );
+      const now = Date.now();
+
+      if (uncollected.length === 0) {
+        return {
+          inventory,
+          ecologyPoints: state.ecologyPoints + 50,
+          activityLogs: [
+            {
+              id: `beacon-${now}`,
+              timestampMs: now,
+              kind: 'system' as const,
+              message: '🌟 所有特殊藏品均已集齐！秘境传说信标共鸣转化为 +50 生态研究点数。',
+            },
+            ...state.activityLogs,
+          ].slice(0, 30),
+        };
+      }
+
+      const pickedId =
+        uncollected[Math.min(uncollected.length - 1, Math.floor(Math.random() * uncollected.length))]!;
+      const sp = SPECIES_REGISTRY[pickedId];
+      const discovered = state.discoveredSpeciesIds.includes(pickedId)
+        ? state.discoveredSpeciesIds
+        : [...state.discoveredSpeciesIds, pickedId];
+
+      return {
+        inventory,
+        collectedSpecialIds: [...state.collectedSpecialIds, pickedId],
+        discoveredSpeciesIds: discovered,
+        totalCapturedCount: state.totalCapturedCount + 1,
+        activityLogs: [
+          {
+            id: `beacon-${now}`,
+            timestampMs: now,
+            kind: 'capture' as const,
+            message: `🌟 秘境传说信标发出璀璨光芒！你成功感召并收录了特殊藏品【${sp?.name ?? pickedId}】！`,
+          },
+          ...state.activityLogs,
+        ].slice(0, 30),
       };
     }),
 

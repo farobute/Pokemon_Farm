@@ -17,6 +17,7 @@ export function InventoryPanel() {
   const partyUids = useGameStore((s) => s.partyUids);
   const pokemonById = useGameStore((s) => s.pokemonById);
   const feedPokemon = useGameStore((s) => s.feedPokemon);
+  const activateLegendaryBeacon = useGameStore((s) => s.activateLegendaryBeacon);
 
   const [filter, setFilter] = useState<ItemCategory | 'all'>('all');
 
@@ -82,6 +83,18 @@ export function InventoryPanel() {
 
                 <p className="mt-2.5 text-xs text-slate-400">{def.description}</p>
               </div>
+
+              {def.id === 'legendary_beacon' && (
+                <div className="mt-3 border-t border-slate-800/80 pt-2.5">
+                  <button
+                    type="button"
+                    onClick={activateLegendaryBeacon}
+                    className="w-full rounded-lg bg-amber-500 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"
+                  >
+                    🌟 激活秘境传说信标
+                  </button>
+                </div>
+              )}
 
               {def.category === 'dish' && partyUids.length > 0 && (
                 <div className="mt-3 border-t border-slate-800/80 pt-2.5">

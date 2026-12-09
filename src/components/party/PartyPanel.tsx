@@ -13,6 +13,8 @@ import {
 import {
   getActivePartyTeamAuras,
   getAvailableEvolutionTarget,
+  getGlobalBonusSummary,
+  getGlobalBuildingSpeedBonusPct,
   getMaxPartyCapacity,
   getRequiredExpForNextLevel,
 } from '@/engine';
@@ -52,6 +54,13 @@ function describeAssignment(
     };
   }
 
+  if (slotId.startsWith('commission:')) {
+    return {
+      text: '执行 30 分钟生态委托中',
+      starving: poke.currentSatiety <= 0,
+    };
+  }
+
   if (slotId.startsWith('assist:')) {
     const cat = slotId.replace('assist:', '') as 'cooking' | 'crafting' | 'construction';
     return {
@@ -81,6 +90,8 @@ export function PartyPanel() {
   const pokemonById = useGameStore((s) => s.pokemonById);
   const inventory = useGameStore((s) => s.inventory);
   const buildings = useGameStore((s) => s.buildings);
+  const collectedSpecialIds = useGameStore((s) => s.collectedSpecialIds);
+  const psychicSchools = useGameStore((s) => s.psychicSchools);
   const activeWorkSlots = useGameStore((s) => s.activeWorkSlots);
   const activeExpeditions = useGameStore((s) => s.activeExpeditions);
 
@@ -117,6 +128,13 @@ export function PartyPanel() {
   };
 
   const activeTeamAuras = getActivePartyTeamAuras(partyUids, pokemonById);
+  const globalSummary = getGlobalBonusSummary({
+    partyUids,
+    pokemonById,
+    collectedSpecialIds,
+    psychicSchools,
+  });
+  const windmillSpeed = getGlobalBuildingSpeedBonusPct(buildings);
 
   return (
     <div>
@@ -175,9 +193,27 @@ export function PartyPanel() {
           </div>
         ) : (
           <div className="mt-1.5 text-[11px] text-slate-500">
-            暂无活跃光环。将鲤鱼王→暴鲤龙、乌波→沼王、卡蒂狗→风速狗或大牙狸→大尾狸进化并编入主队即可激活全队增益！
+            暂无活跃光环。将鲤鱼王→暴鲤龙、乌波→沼王、卡蒂狗→风速狗、大牙狸→大尾狸、利欧路→路卡利欧或青绵鸟→七夕青鸟进化并编入主队即可激活全队增益！
           </div>
         )}
+        <div className="mt-2.5 flex flex-wrap gap-2 border-t border-slate-800/80 pt-2 text-[11px] text-slate-300">
+          <span className="font-semibold text-purple-300">全局生态增益汇总：</span>
+          <span className="rounded bg-slate-950/70 px-2 py-0.5">
+            全局速度 +{Number((globalSummary.speedBonusPct + windmillSpeed).toFixed(1))}%
+          </span>
+          <span className="rounded bg-slate-950/70 px-2 py-0.5">
+            双倍掉落 +{Math.round(globalSummary.doubleDropChance * 100)}%
+          </span>
+          <span className="rounded bg-slate-950/70 px-2 py-0.5">
+            探险战力 +{globalSummary.explorationPowerBonusPct}%
+          </span>
+          <span className="rounded bg-slate-950/70 px-2 py-0.5">
+            捕获率 +{globalSummary.catchRateBonusPct}%
+          </span>
+          <span className="rounded bg-slate-950/70 px-2 py-0.5">
+            专精经验 +{globalSummary.masteryExpBonusPct}%
+          </span>
+        </div>
       </div>
 
       {/* 统一自动进食控制栏 */}

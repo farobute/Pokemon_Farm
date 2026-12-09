@@ -5,6 +5,7 @@ import { InventoryPanel } from '@/components/party/InventoryPanel';
 import { PartyPanel } from '@/components/party/PartyPanel';
 import { PokedexPanel } from '@/components/party/PokedexPanel';
 import { WarehousePanel } from '@/components/party/WarehousePanel';
+import { CommissionPanel } from '@/components/work/CommissionPanel';
 import { ExplorationPanel } from '@/components/work/ExplorationPanel';
 import { FarmingPanel } from '@/components/work/FarmingPanel';
 import { GatheringPanel } from '@/components/work/GatheringPanel';
@@ -68,6 +69,8 @@ export function App() {
         return <PsychicPanel />;
       case 'scavenging':
         return <ScavengingPanel />;
+      case 'commission':
+        return <CommissionPanel />;
       case 'foraging':
       case 'woodcutting':
       case 'mining':

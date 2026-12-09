@@ -50,6 +50,7 @@ function makeStarterSave(): GameSaveState {
       fishing: { category: 'fishing', level: 1, exp: 0 },
       psychic: { category: 'psychic', level: 1, exp: 0 },
       scavenging: { category: 'scavenging', level: 1, exp: 0 },
+      commission: { category: 'commission', level: 1, exp: 0 },
       exploration: { category: 'exploration', level: 1, exp: 0 },
       cooking: { category: 'cooking', level: 1, exp: 0 },
       crafting: { category: 'crafting', level: 1, exp: 0 },
@@ -62,6 +63,8 @@ function makeStarterSave(): GameSaveState {
     ],
     farmSupervisorUid: null,
     psychicSchools: {},
+    commissionBoard: [],
+    activeCommissions: [],
     activeWorkSlots: {
       'work:p1': {
         slotId: 'work:p1',
@@ -430,5 +433,47 @@ describe('Core idle engine mechanics', () => {
     const successTick = advanceGameTick(scavSave, 4_000, 10_000, { rng: () => 0.01 });
     expect(successTick.activeWorkSlots['work:z1']!.stunRemainingMs).toBeUndefined();
     expect(successTick.inventory['soft_wood']).toBeGreaterThan(0);
+  });
+
+  it('completes 30-minute flying/dragon commissions during offline simulation and awards ecology points & mastery', () => {
+    const base = makeStarterSave();
+    const pidgey: PokemonInstance = {
+      ...base.pokemonById['p1']!,
+      uid: 'pid1',
+      speciesId: 'pidgey',
+      currentSatiety: 90,
+      maxSatiety: 90,
+      assignedSlotId: 'commission:comm-1',
+    };
+    const commSave: GameSaveState = {
+      ...base,
+      partyUids: ['pid1'],
+      pokemonById: { pid1: pidgey },
+      activeWorkSlots: {},
+      activeCommissions: [
+        {
+          commissionId: 'comm-1',
+          offerId: 'offer-1',
+          templateId: 'comm_berry_supply',
+          assignedPokemonUid: 'pid1',
+          progressMs: 0,
+        },
+      ],
+    };
+
+    const { nextState, report } = simulateOfflineProgress(
+      commSave,
+      30 * 60 * 1000,
+      35 * 60 * 1000,
+      () => 0.1,
+    );
+
+    expect(report).not.toBeNull();
+    expect(nextState.activeCommissions.length).toBe(0);
+    expect(nextState.ecologyPoints).toBe(18);
+    expect(nextState.pokemonById['pid1']!.assignedSlotId).toBeNull();
+    expect(
+      getMasteryEntry(nextState.masteryById, 'comm_berry_supply').level,
+    ).toBeGreaterThan(1);
   });
 });

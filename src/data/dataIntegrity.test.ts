@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BUILDINGS_REGISTRY,
+  COMMISSIONS_REGISTRY,
   EXPLORATION_ZONES_REGISTRY,
   GATHERING_TASKS_REGISTRY,
   INNATE_TRAITS_REGISTRY,
@@ -87,6 +88,15 @@ describe('Static game data referential integrity & anti-deadlock guarantees', ()
     for (const site of Object.values(SCAVENGING_SITES_REGISTRY)) {
       for (const drop of [...site.drops, ...site.uniqueLoot]) {
         expect(ITEMS_REGISTRY[drop.itemId]).toBeDefined();
+      }
+    }
+
+    for (const comm of Object.values(COMMISSIONS_REGISTRY)) {
+      for (const req of comm.requiredItems) {
+        expect(ITEMS_REGISTRY[req.itemId]).toBeDefined();
+      }
+      for (const rew of comm.rewardItems) {
+        expect(ITEMS_REGISTRY[rew.itemId]).toBeDefined();
       }
     }
   });
