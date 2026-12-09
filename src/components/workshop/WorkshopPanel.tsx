@@ -1,3 +1,4 @@
+import { MasteryBadge } from '@/components/common/MasteryBadge';
 import { SkillHeader } from '@/components/common/SkillHeader';
 import {
   BUILDINGS_REGISTRY,
@@ -9,6 +10,7 @@ import {
   calculateWorkshopStats,
   canPokemonPerformWork,
   getBuildingLevel,
+  getMasteryEntry,
   hasRequiredItems,
 } from '@/engine';
 import { useGameStore } from '@/store/useGameStore';
@@ -20,6 +22,7 @@ import {
 
 export function WorkshopPanel({ category }: { category: 'crafting' | 'cooking' }) {
   const playerSkills = useGameStore((s) => s.playerSkills);
+  const masteryById = useGameStore((s) => s.masteryById);
   const buildings = useGameStore((s) => s.buildings);
   const inventory = useGameStore((s) => s.inventory);
   const partyUids = useGameStore((s) => s.partyUids);
@@ -59,6 +62,7 @@ export function WorkshopPanel({ category }: { category: 'crafting' | 'cooking' }
         category,
         runningRecipe.durationMs,
         nowMs,
+        getMasteryEntry(masteryById, runningRecipe.id).level,
       )
     : null;
   const runningPct =
@@ -167,6 +171,7 @@ export function WorkshopPanel({ category }: { category: 'crafting' | 'cooking' }
             category,
             recipe.durationMs,
             nowMs,
+            getMasteryEntry(masteryById, recipe.id).level,
           );
 
           return (
@@ -197,7 +202,7 @@ export function WorkshopPanel({ category }: { category: 'crafting' | 'cooking' }
                       </div>
                       <div className="mt-0.5 text-xs text-slate-400">
                         耗时 {formatSeconds(effStats.effectiveDurationMs)} · +
-                        {recipe.playerExpReward} 专精EXP · 当前拥有{' '}
+                        {recipe.playerExpReward} 技能EXP · 当前拥有{' '}
                         <strong className="text-slate-200">
                           {inventory[recipe.output.itemId] ?? 0}
                         </strong>
@@ -208,7 +213,7 @@ export function WorkshopPanel({ category }: { category: 'crafting' | 'cooking' }
                   <div className="flex flex-col items-end gap-1 text-[11px]">
                     {levelLocked && (
                       <span className="rounded bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-300">
-                        需专精 Lv.{recipe.requiredPlayerLevel}
+                        需技能 Lv.{recipe.requiredPlayerLevel}
                       </span>
                     )}
                     {bldLocked && reqBld && (
@@ -246,6 +251,8 @@ export function WorkshopPanel({ category }: { category: 'crafting' | 'cooking' }
                     );
                   })}
                 </div>
+
+                <MasteryBadge entryId={recipe.id} />
               </div>
 
               {!locked && (

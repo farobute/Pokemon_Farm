@@ -30,7 +30,7 @@ export function SkillHeader({ category, subtitle }: SkillHeaderProps) {
                 {WORK_CATEGORY_LABELS[category]}
               </h2>
               <span className="rounded-md border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-300">
-                农场主专精 Lv.{skill.level}
+                农场主技能 Lv.{skill.level}
               </span>
             </div>
             <p className="mt-0.5 text-xs text-slate-400">{subtitle}</p>
@@ -39,7 +39,7 @@ export function SkillHeader({ category, subtitle }: SkillHeaderProps) {
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-1.5 text-slate-300">
-            专精加速：<strong className="text-emerald-400">+{skillSpeedBonus}%</strong>
+            技能加速：<strong className="text-emerald-400">+{skillSpeedBonus}%</strong>
           </span>
           {globalBuildingSpeed > 0 && (
             <span className="rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-1.5 text-slate-300">
@@ -51,7 +51,7 @@ export function SkillHeader({ category, subtitle }: SkillHeaderProps) {
 
       <div className="mt-3">
         <div className="mb-1 flex justify-between text-xs text-slate-400">
-          <span>专精经验</span>
+          <span>技能经验</span>
           <span>
             {skill.exp.toLocaleString()} / {reqExp.toLocaleString()} EXP ({pct}%)
           </span>

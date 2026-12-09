@@ -41,6 +41,13 @@ function describeAssignment(
     };
   }
 
+  if (slotId === 'farm:supervisor') {
+    return {
+      text: '农田园艺主管（统管全部梯田）',
+      starving: poke.currentSatiety <= 0,
+    };
+  }
+
   if (slotId.startsWith('assist:')) {
     const cat = slotId.replace('assist:', '') as 'cooking' | 'crafting' | 'construction';
     return {

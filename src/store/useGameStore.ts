@@ -10,6 +10,10 @@ import {
 } from '@/data';
 import {
   advanceGameTick,
+  applyExpGain,
+  applyMasteryExpGain,
+  calculateMasteryExpGain,
+  calculatePassiveFarmPlotStats,
   calculateReleaseEcologyPoints,
   canPokemonPerformWork,
   ECOLOGY_WAREHOUSE_EXPANSION_STEP,
@@ -17,9 +21,12 @@ import {
   feedPokemonDish,
   getBuildingLevel,
   getEcologyWarehouseExpansionCost,
+  getMasteryEntry,
   getMaxFarmPlots,
   getMaxPartyCapacity,
   hasRequiredItems,
+  MAX_PLAYER_SKILL_LEVEL,
+  normalizeFarmPlots,
   simulateOfflineProgress,
 } from '@/engine';
 import type {
@@ -53,12 +60,18 @@ function detachPokemonFromAllJobs(
   pokemonUid: string,
 ): Pick<
   GameSaveState,
-  'pokemonById' | 'activeWorkSlots' | 'activeExpeditions' | 'workshopAssistants'
+  | 'pokemonById'
+  | 'activeWorkSlots'
+  | 'activeExpeditions'
+  | 'workshopAssistants'
+  | 'farmSupervisorUid'
 > {
   const pokemonById = { ...state.pokemonById };
   const activeWorkSlots = { ...state.activeWorkSlots };
   const activeExpeditions = { ...state.activeExpeditions };
   const workshopAssistants = { ...state.workshopAssistants };
+  const farmSupervisorUid =
+    state.farmSupervisorUid === pokemonUid ? null : state.farmSupervisorUid;
 
   for (const [slotId, slot] of Object.entries(activeWorkSlots)) {
     if (slot.assignedPokemonUid === pokemonUid) {
@@ -93,6 +106,7 @@ function detachPokemonFromAllJobs(
     activeWorkSlots,
     activeExpeditions,
     workshopAssistants,
+    farmSupervisorUid,
   };
 }
 
@@ -110,10 +124,14 @@ export interface GameStore extends GameSaveState {
   importSave: (jsonText: string) => boolean;
   resetNewGame: () => void;
 
-  // 野外生产与农田委派
-  assignFieldTask: (pokemonUid: string, taskId: string, plotIndex?: number) => void;
+  // 野外生产与被动农田
+  assignFieldTask: (pokemonUid: string, taskId: string) => void;
   stopWorkSlot: (slotId: string) => void;
   unassignPokemon: (pokemonUid: string) => void;
+  plantFarmCrop: (plotIndex: number, cropTaskId: string | null) => void;
+  harvestFarmPlot: (plotIndex: number, replant?: boolean) => void;
+  harvestAllReadyPlots: () => void;
+  setFarmSupervisor: (pokemonUid: string | null) => void;
 
   // 无人区探险与自动投球
   startExpedition: (zoneId: string, squadPokemonUids: string[]) => void;
@@ -207,11 +225,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
     });
   },
 
-  assignFieldTask: (pokemonUid, taskId, plotIndex) =>
+  assignFieldTask: (pokemonUid, taskId) =>
     set((state) => {
       const task = GATHERING_TASKS_REGISTRY[taskId];
       const poke = state.pokemonById[pokemonUid];
-      if (!task || !poke || !state.partyUids.includes(pokemonUid)) return state;
+      if (!task || task.category === 'farming' || !poke || !state.partyUids.includes(pokemonUid)) {
+        return state;
+      }
       if (!canPokemonPerformWork(poke, task.category)) return state;
       if (state.playerSkills[task.category].level < task.requiredPlayerLevel) {
         return state;
@@ -221,27 +241,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const activeWorkSlots = { ...cleaned.activeWorkSlots };
       const pokemonById = { ...cleaned.pokemonById };
 
-      let slotId = `work:${pokemonUid}`;
-      if (task.category === 'farming') {
-        const maxPlots = getMaxFarmPlots(state.buildings);
-        const targetPlot = plotIndex ?? 0;
-        if (targetPlot < 0 || targetPlot >= maxPlots) return state;
-        slotId = `farm:${targetPlot}`;
-        const existingSlot = activeWorkSlots[slotId];
-        if (existingSlot) {
-          const oldWorker = pokemonById[existingSlot.assignedPokemonUid];
-          if (oldWorker) {
-            pokemonById[oldWorker.uid] = { ...oldWorker, assignedSlotId: null };
-          }
-        }
-      }
-
+      const slotId = `work:${pokemonUid}`;
       activeWorkSlots[slotId] = {
         slotId,
         category: task.category,
         taskId,
         assignedPokemonUid: pokemonUid,
-        plotIndex: task.category === 'farming' ? (plotIndex ?? 0) : undefined,
         progressMs: 0,
         pausedReason: poke.currentSatiety <= 0 ? 'starving' : undefined,
       };
@@ -255,6 +260,141 @@ export const useGameStore = create<GameStore>((set, get) => ({
         ...cleaned,
         pokemonById,
         activeWorkSlots,
+      };
+    }),
+
+  plantFarmCrop: (plotIndex, cropTaskId) =>
+    set((state) => {
+      const maxPlots = getMaxFarmPlots(state.buildings);
+      const plots = normalizeFarmPlots(state.farmPlots, maxPlots);
+      if (plotIndex < 0 || plotIndex >= maxPlots) return state;
+
+      if (cropTaskId !== null) {
+        const task = GATHERING_TASKS_REGISTRY[cropTaskId];
+        if (!task || task.category !== 'farming') return state;
+        if (state.playerSkills.farming.level < task.requiredPlayerLevel) return state;
+      }
+
+      plots[plotIndex] = {
+        plotIndex,
+        cropTaskId,
+        progressMs: 0,
+        readyToHarvest: false,
+      };
+      return { farmPlots: plots };
+    }),
+
+  harvestFarmPlot: (plotIndex, replant = true) =>
+    set((state) => {
+      const plots = normalizeFarmPlots(state.farmPlots, getMaxFarmPlots(state.buildings));
+      const plot = plots[plotIndex];
+      if (!plot || !plot.cropTaskId || !plot.readyToHarvest) return state;
+
+      const cropTask = GATHERING_TASKS_REGISTRY[plot.cropTaskId];
+      if (!cropTask || cropTask.category !== 'farming') return state;
+
+      const now = Date.now();
+      const supervisor = state.farmSupervisorUid
+        ? (state.pokemonById[state.farmSupervisorUid] ?? null)
+        : null;
+      const masteryEntry = getMasteryEntry(state.masteryById, cropTask.id);
+      const stats = calculatePassiveFarmPlotStats(
+        cropTask,
+        supervisor,
+        now,
+        state.playerSkills.farming.level,
+        masteryEntry.level,
+        state.buildings,
+      );
+
+      const inventory = { ...state.inventory };
+      for (const drop of cropTask.drops) {
+        if (Math.random() <= drop.chance) {
+          const span = Math.max(0, drop.maxQty - drop.minQty);
+          let qty = drop.minQty + (span > 0 ? Math.floor(Math.random() * (span + 1)) : 0);
+          qty = Math.max(1, Math.round(qty * stats.yieldMultiplier));
+          if (stats.doubleDropChance > 0 && Math.random() < stats.doubleDropChance) {
+            qty *= 2;
+          }
+          inventory[drop.itemId] = (inventory[drop.itemId] ?? 0) + qty;
+        }
+      }
+
+      const fSkill = state.playerSkills.farming;
+      const pExp = applyExpGain(
+        fSkill.level,
+        fSkill.exp,
+        cropTask.playerExpReward,
+        MAX_PLAYER_SKILL_LEVEL,
+      );
+      const mGain = calculateMasteryExpGain(cropTask.baseDurationMs);
+      const mRes = applyMasteryExpGain(state.masteryById, cropTask.id, mGain);
+
+      plots[plotIndex] = {
+        plotIndex,
+        cropTaskId: replant ? cropTask.id : null,
+        progressMs: 0,
+        readyToHarvest: false,
+      };
+
+      return {
+        farmPlots: plots,
+        inventory,
+        playerSkills: {
+          ...state.playerSkills,
+          farming: { ...fSkill, level: pExp.level, exp: pExp.exp },
+        },
+        masteryById: mRes.masteryById,
+      };
+    }),
+
+  harvestAllReadyPlots: () => {
+    const state = get();
+    const plots = normalizeFarmPlots(state.farmPlots, getMaxFarmPlots(state.buildings));
+    for (const plot of plots) {
+      if (plot.readyToHarvest && plot.cropTaskId) {
+        get().harvestFarmPlot(plot.plotIndex, true);
+      }
+    }
+  },
+
+  setFarmSupervisor: (pokemonUid) =>
+    set((state) => {
+      if (pokemonUid === null) {
+        const oldUid = state.farmSupervisorUid;
+        const pokemonById = { ...state.pokemonById };
+        if (oldUid && pokemonById[oldUid]?.assignedSlotId === 'farm:supervisor') {
+          pokemonById[oldUid] = { ...pokemonById[oldUid]!, assignedSlotId: null };
+        }
+        return { farmSupervisorUid: null, pokemonById };
+      }
+
+      const poke = state.pokemonById[pokemonUid];
+      if (!poke || !state.partyUids.includes(pokemonUid)) return state;
+      if (!canPokemonPerformWork(poke, 'farming')) return state;
+
+      const cleaned = detachPokemonFromAllJobs(state, pokemonUid);
+      const pokemonById = { ...cleaned.pokemonById };
+      if (
+        state.farmSupervisorUid &&
+        state.farmSupervisorUid !== pokemonUid &&
+        pokemonById[state.farmSupervisorUid]?.assignedSlotId === 'farm:supervisor'
+      ) {
+        pokemonById[state.farmSupervisorUid] = {
+          ...pokemonById[state.farmSupervisorUid]!,
+          assignedSlotId: null,
+        };
+      }
+
+      pokemonById[pokemonUid] = {
+        ...pokemonById[pokemonUid]!,
+        assignedSlotId: 'farm:supervisor',
+      };
+
+      return {
+        ...cleaned,
+        pokemonById,
+        farmSupervisorUid: pokemonUid,
       };
     }),
 

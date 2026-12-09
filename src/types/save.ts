@@ -6,10 +6,12 @@ import type {
   ActiveWorkshopTask,
   ActivityLogEntry,
   AutoCatchPolicy,
+  FarmPlotState,
+  MasteryEntryState,
   PlayerSkillState,
 } from './work';
 
-export const CURRENT_SAVE_VERSION = 3;
+export const CURRENT_SAVE_VERSION = 4;
 
 export interface GameSaveState {
   version: number;
@@ -30,6 +32,12 @@ export interface GameSaveState {
   ecologyWarehouseExpansions: number;
   /** 玩家农场主9项技能等级 */
   playerSkills: Record<WorkCategory, PlayerSkillState>;
+  /** 单条目独立专精经验映射（节点ID / 作物ID / 配方ID -> 专精状态） */
+  masteryById: Record<string, MasteryEntryState>;
+  /** 被动农田梯田地块列表 */
+  farmPlots: FarmPlotState[];
+  /** 农田唯一园艺主管宝可梦 UID（null 表示无主管，成熟后需手动收获） */
+  farmSupervisorUid: string | null;
   /** 已建成的农场设施状态 */
   buildings: Record<string, BuildingState>;
   /** 当前并行运转的野外工作槽位 */

@@ -41,4 +41,40 @@ describe('Save migration and JSON import/export', () => {
     expect(imported!.partyUids).toEqual(state.partyUids);
     expect(imported!.inventory).toEqual(state.inventory);
   });
+
+  it('migrates legacy v3 active farming work slots into passive farmPlots and farmSupervisorUid', () => {
+    const base = createInitialGameState(1000);
+    const starterUid = base.partyUids[0]!;
+    const legacyV3 = {
+      ...base,
+      version: 3,
+      farmPlots: undefined,
+      farmSupervisorUid: undefined,
+      masteryById: undefined,
+      pokemonById: {
+        [starterUid]: {
+          ...base.pokemonById[starterUid]!,
+          assignedSlotId: 'farm:0',
+        },
+      },
+      activeWorkSlots: {
+        'farm:0': {
+          slotId: 'farm:0',
+          category: 'farming' as const,
+          taskId: 'farm_sweet_wheat',
+          assignedPokemonUid: starterUid,
+          plotIndex: 0,
+          progressMs: 1200,
+        },
+      },
+    };
+
+    const migrated = migrateSaveData(legacyV3, 5000);
+    expect(migrated).not.toBeNull();
+    expect(migrated!.version).toBe(CURRENT_SAVE_VERSION);
+    expect(migrated!.activeWorkSlots['farm:0']).toBeUndefined();
+    expect(migrated!.farmPlots[0]!.cropTaskId).toBe('farm_sweet_wheat');
+    expect(migrated!.farmSupervisorUid).toBe(starterUid);
+    expect(migrated!.pokemonById[starterUid]!.assignedSlotId).toBe('farm:supervisor');
+  });
 });

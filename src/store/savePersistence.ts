@@ -1,5 +1,7 @@
+import { getMaxFarmPlots, normalizeFarmPlots } from '@/engine';
 import {
   CURRENT_SAVE_VERSION,
+  type FarmPlotState,
   type GameSaveState,
   type PokemonInstance,
   type WorkCategory,
@@ -61,6 +63,11 @@ export function createInitialGameState(nowMs = Date.now()): GameSaveState {
     ecologyPoints: 0,
     ecologyWarehouseExpansions: 0,
     playerSkills,
+    masteryById: {},
+    farmPlots: [
+      { plotIndex: 0, cropTaskId: null, progressMs: 0, readyToHarvest: false },
+    ],
+    farmSupervisorUid: null,
     buildings: {},
     activeWorkSlots: {},
     activeExpeditions: {},
@@ -112,12 +119,61 @@ export function migrateSaveData(raw: unknown, nowMs = Date.now()): GameSaveState
     }
   }
 
+  const migratedBuildings =
+    obj.buildings && typeof obj.buildings === 'object'
+      ? (obj.buildings as GameSaveState['buildings'])
+      : {};
+  const migratedPokemonById = { ...(obj.pokemonById as GameSaveState['pokemonById']) };
+  const migratedWorkSlots =
+    obj.activeWorkSlots && typeof obj.activeWorkSlots === 'object'
+      ? { ...(obj.activeWorkSlots as GameSaveState['activeWorkSlots']) }
+      : {};
+  const migratedPartyUids = obj.partyUids.filter(
+    (u): u is string => typeof u === 'string',
+  );
+
+  // 平滑迁移旧版 farming 槽位至新被动农田结构（不损坏旧存档）
+  const maxPlots = getMaxFarmPlots(migratedBuildings);
+  let migratedFarmPlots: FarmPlotState[] = Array.isArray(obj.farmPlots)
+    ? normalizeFarmPlots(obj.farmPlots as FarmPlotState[], maxPlots)
+    : normalizeFarmPlots([], maxPlots);
+  let migratedSupervisorUid: string | null =
+    typeof obj.farmSupervisorUid === 'string' &&
+    migratedPartyUids.includes(obj.farmSupervisorUid)
+      ? obj.farmSupervisorUid
+      : null;
+
+  for (const [slotId, slot] of Object.entries(migratedWorkSlots)) {
+    if (slot && slot.category === 'farming') {
+      const idx = slot.plotIndex ?? 0;
+      if (idx >= 0 && idx < migratedFarmPlots.length && !Array.isArray(obj.farmPlots)) {
+        migratedFarmPlots[idx] = {
+          plotIndex: idx,
+          cropTaskId: slot.taskId,
+          progressMs: 0,
+          readyToHarvest: false,
+        };
+      }
+      const worker = migratedPokemonById[slot.assignedPokemonUid];
+      if (!migratedSupervisorUid && worker && migratedPartyUids.includes(worker.uid)) {
+        migratedSupervisorUid = worker.uid;
+        migratedPokemonById[worker.uid] = {
+          ...worker,
+          assignedSlotId: 'farm:supervisor',
+        };
+      } else if (worker && worker.assignedSlotId === slotId) {
+        migratedPokemonById[worker.uid] = { ...worker, assignedSlotId: null };
+      }
+      delete migratedWorkSlots[slotId];
+    }
+  }
+
   return {
     version: CURRENT_SAVE_VERSION,
     lastSavedAtMs:
       typeof obj.lastSavedAtMs === 'number' ? obj.lastSavedAtMs : nowMs,
-    partyUids: obj.partyUids.filter((u): u is string => typeof u === 'string'),
-    pokemonById: obj.pokemonById as GameSaveState['pokemonById'],
+    partyUids: migratedPartyUids,
+    pokemonById: migratedPokemonById,
     discoveredSpeciesIds: Array.isArray(obj.discoveredSpeciesIds)
       ? obj.discoveredSpeciesIds.filter((s): s is string => typeof s === 'string')
       : fallback.discoveredSpeciesIds,
@@ -134,14 +190,14 @@ export function migrateSaveData(raw: unknown, nowMs = Date.now()): GameSaveState
         ? Math.max(0, Math.floor(obj.ecologyWarehouseExpansions))
         : 0,
     playerSkills: mergedSkills,
-    buildings:
-      obj.buildings && typeof obj.buildings === 'object'
-        ? (obj.buildings as GameSaveState['buildings'])
+    masteryById:
+      obj.masteryById && typeof obj.masteryById === 'object'
+        ? (obj.masteryById as GameSaveState['masteryById'])
         : {},
-    activeWorkSlots:
-      obj.activeWorkSlots && typeof obj.activeWorkSlots === 'object'
-        ? (obj.activeWorkSlots as GameSaveState['activeWorkSlots'])
-        : {},
+    farmPlots: migratedFarmPlots,
+    farmSupervisorUid: migratedSupervisorUid,
+    buildings: migratedBuildings,
+    activeWorkSlots: migratedWorkSlots,
     activeExpeditions:
       obj.activeExpeditions && typeof obj.activeExpeditions === 'object'
         ? (obj.activeExpeditions as GameSaveState['activeExpeditions'])
@@ -179,6 +235,9 @@ export function extractPureSaveState(state: GameSaveState): GameSaveState {
     ecologyPoints: state.ecologyPoints,
     ecologyWarehouseExpansions: state.ecologyWarehouseExpansions,
     playerSkills: state.playerSkills,
+    masteryById: state.masteryById,
+    farmPlots: state.farmPlots,
+    farmSupervisorUid: state.farmSupervisorUid,
     buildings: state.buildings,
     activeWorkSlots: state.activeWorkSlots,
     activeExpeditions: state.activeExpeditions,

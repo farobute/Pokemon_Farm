@@ -14,9 +14,19 @@ import type {
 import {
   getBuildingLevel,
   getGlobalBuildingSpeedBonusPct,
+  getMaxFarmPlots,
   getMaxPartyCapacity,
   getMaxWarehouseCapacity,
 } from './capacity';
+import {
+  calculatePassiveFarmPlotStats,
+  normalizeFarmPlots,
+} from './farming';
+import {
+  applyMasteryExpGain,
+  calculateMasteryExpGain,
+  getMasteryEntry,
+} from './mastery';
 import {
   calculateCatchProbability,
   calculateSquadCombatPower,
@@ -80,11 +90,13 @@ function rollDropTable(
   doubleDropChance: number,
   inventory: Record<string, number>,
   rng: () => number,
+  yieldMultiplier = 1,
 ): void {
   for (const entry of drops) {
     if (rng() <= entry.chance) {
       const span = Math.max(0, entry.maxQty - entry.minQty);
       let qty = entry.minQty + (span > 0 ? Math.floor(rng() * (span + 1)) : 0);
+      qty = Math.max(1, Math.round(qty * yieldMultiplier));
       if (doubleDropChance > 0 && rng() < doubleDropChance) {
         qty *= 2;
       }
@@ -130,10 +142,18 @@ export function advanceGameTick(
   let pokemonById = { ...state.pokemonById };
   let inventory = { ...state.inventory };
   const playerSkills = { ...state.playerSkills };
+  let masteryById = { ...state.masteryById };
   const buildings = { ...state.buildings };
   const activeWorkSlots = { ...state.activeWorkSlots };
   const activeExpeditions = { ...state.activeExpeditions };
   let activeWorkshop = state.activeWorkshop ? { ...state.activeWorkshop } : null;
+  let farmPlots = normalizeFarmPlots(state.farmPlots, getMaxFarmPlots(buildings));
+  let farmSupervisorUid =
+    state.farmSupervisorUid &&
+    state.partyUids.includes(state.farmSupervisorUid) &&
+    pokemonById[state.farmSupervisorUid]
+      ? state.farmSupervisorUid
+      : null;
   const discoveredSet = new Set(state.discoveredSpeciesIds);
   let totalCapturedCount = state.totalCapturedCount;
   const newLogs: ActivityLogEntry[] = [];
@@ -186,6 +206,7 @@ export function advanceGameTick(
 
     while (safetySteps < 50) {
       const skillState = playerSkills[slot.category];
+      const masteryEntry = getMasteryEntry(masteryById, slot.taskId);
       const stats = calculatePokemonWorkStats(
         currentWorker,
         slot.category,
@@ -194,6 +215,7 @@ export function advanceGameTick(
         nowMs,
         skillState.level,
         buildings,
+        masteryEntry.level,
       );
 
       if (progressMs < stats.effectiveDurationMs) break;
@@ -202,6 +224,11 @@ export function advanceGameTick(
 
       // 掉落产物
       rollDropTable(task.drops, stats.doubleDropChance, inventory, rng);
+
+      // 单条目专精经验与升级
+      const masteryGain = calculateMasteryExpGain(task.baseDurationMs);
+      const masteryRes = applyMasteryExpGain(masteryById, slot.taskId, masteryGain);
+      masteryById = masteryRes.masteryById;
 
       // 宝可梦经验与升级
       const pokeExpRes = applyExpGain(
@@ -257,6 +284,108 @@ export function advanceGameTick(
       pausedReason,
     };
   }
+
+  // ================= 1.5 被动农田梯田推进（长周期高产 + 单园艺主管统管自动收获续种） =================
+  if (farmSupervisorUid && pokemonById[farmSupervisorUid]?.currentSatiety === 0) {
+    const eatRes = tryAutoEat(pokemonById[farmSupervisorUid]!, inventory, nowMs);
+    pokemonById[farmSupervisorUid] = eatRes.pokemon;
+    inventory = eatRes.inventory;
+  }
+
+  farmPlots = farmPlots.map((plot) => {
+    if (!plot.cropTaskId) return plot;
+    const cropTask = GATHERING_TASKS_REGISTRY[plot.cropTaskId];
+    if (!cropTask || cropTask.category !== 'farming') {
+      return { ...plot, cropTaskId: null, progressMs: 0, readyToHarvest: false };
+    }
+
+    let progressMs = plot.readyToHarvest ? plot.progressMs : plot.progressMs + deltaMs;
+    let readyToHarvest = plot.readyToHarvest;
+    let safetyHarvests = 0;
+
+    while (safetyHarvests < 50) {
+      const supervisor = farmSupervisorUid ? (pokemonById[farmSupervisorUid] ?? null) : null;
+      const masteryEntry = getMasteryEntry(masteryById, cropTask.id);
+      const stats = calculatePassiveFarmPlotStats(
+        cropTask,
+        supervisor,
+        nowMs,
+        playerSkills.farming.level,
+        masteryEntry.level,
+        buildings,
+      );
+
+      if (!readyToHarvest && progressMs < stats.effectiveDurationMs) break;
+
+      if (stats.supervisorActive && supervisor) {
+        if (readyToHarvest) {
+          readyToHarvest = false;
+          progressMs = Math.max(0, progressMs - stats.effectiveDurationMs);
+        } else {
+          progressMs -= stats.effectiveDurationMs;
+        }
+        safetyHarvests += 1;
+
+        // 自动收获产物（含产量增幅与双倍概率）
+        rollDropTable(
+          cropTask.drops,
+          stats.doubleDropChance,
+          inventory,
+          rng,
+          stats.yieldMultiplier,
+        );
+
+        // 农场主种植技能经验与作物单条目专精经验
+        const fSkill = playerSkills.farming;
+        const pExp = applyExpGain(
+          fSkill.level,
+          fSkill.exp,
+          cropTask.playerExpReward,
+          MAX_PLAYER_SKILL_LEVEL,
+        );
+        playerSkills.farming = { ...fSkill, level: pExp.level, exp: pExp.exp };
+
+        const mGain = calculateMasteryExpGain(cropTask.baseDurationMs);
+        masteryById = applyMasteryExpGain(masteryById, cropTask.id, mGain).masteryById;
+
+        // 园艺主管宝可梦经验与饱食度扣减
+        const pokeExp = applyExpGain(
+          supervisor.level,
+          supervisor.exp,
+          cropTask.pokemonExpReward * stats.expMultiplier,
+          MAX_POKEMON_LEVEL,
+        );
+        if (pokeExp.levelsGained > 0) {
+          const spName = SPECIES_REGISTRY[supervisor.speciesId]?.name ?? supervisor.speciesId;
+          pushLog('levelup', `园艺主管 ${spName} 在照料梯田时升到了 Lv.${pokeExp.level}！`);
+        }
+        const satRes = deductSatietyWithAutoEat(
+          { ...supervisor, level: pokeExp.level, exp: pokeExp.exp },
+          inventory,
+          stats.effectiveSatietyCost,
+          nowMs,
+        );
+        pokemonById[supervisor.uid] = satRes.pokemon;
+        inventory = satRes.inventory;
+
+        if (satRes.isStarving) {
+          // 饱食度耗尽，后续周期停留在待手动收获状态
+          break;
+        }
+      } else {
+        // 无园艺主管（或主管饥饿）：成熟后停留在待手动收获状态
+        readyToHarvest = true;
+        progressMs = stats.effectiveDurationMs;
+        break;
+      }
+    }
+
+    return {
+      ...plot,
+      progressMs,
+      readyToHarvest,
+    };
+  });
 
   // ================= 2. 无人区探险小队推进 =================
   for (const expId of Object.keys(activeExpeditions)) {
@@ -511,6 +640,7 @@ export function advanceGameTick(
         let safety = 0;
 
         while (safety < 50) {
+          const recipeMastery = getMasteryEntry(masteryById, recipe.id);
           const wStats = calculateWorkshopStats(
             {
               playerSkills,
@@ -522,6 +652,7 @@ export function advanceGameTick(
             wCat,
             recipe.durationMs,
             nowMs,
+            recipeMastery.level,
           );
 
           if (progressMs < wStats.effectiveDurationMs) break;
@@ -539,6 +670,10 @@ export function advanceGameTick(
             outQty *= 2;
           }
           addItem(inventory, recipe.output.itemId, outQty);
+
+          // 配方单条目专精经验
+          const mGain = calculateMasteryExpGain(recipe.durationMs);
+          masteryById = applyMasteryExpGain(masteryById, recipe.id, mGain).masteryById;
 
           // 玩家技能经验
           const skillState = playerSkills[wCat];
@@ -623,6 +758,9 @@ export function advanceGameTick(
           consumeItems(inventory, costs);
           const nextLv = curLv + 1;
           buildings[bDef.id] = { buildingId: bDef.id, level: nextLv };
+          if (bDef.id === 'terraced_fields') {
+            farmPlots = normalizeFarmPlots(farmPlots, getMaxFarmPlots(buildings));
+          }
 
           const cSkill = playerSkills.construction;
           const expGain = bDef.playerExpPerLevel * nextLv;
@@ -679,6 +817,9 @@ export function advanceGameTick(
     totalCapturedCount,
     inventory,
     playerSkills,
+    masteryById,
+    farmPlots,
+    farmSupervisorUid,
     buildings,
     activeWorkSlots,
     activeExpeditions,

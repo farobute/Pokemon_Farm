@@ -5,6 +5,12 @@ import type {
   WorkshopCategory,
 } from './pokemon';
 
+/** 单条目独立专精状态（Lv.1~99，无公共专精池） */
+export interface MasteryEntryState {
+  level: number;
+  exp: number;
+}
+
 /** 玩家农场主自身技能状态（决定配方、区域、建筑与全局效率加成） */
 export interface PlayerSkillState {
   category: WorkCategory;
@@ -67,16 +73,23 @@ export interface AutoCatchPolicy {
   minInnateTraitTier: QualityTier;
 }
 
-/** 运行时活跃野外工作槽位（单个宝可梦驻守的生产任务，包含普通岗位或农田地块） */
+/** 运行时活跃野外工作槽位（单个宝可梦驻守的采集/伐木/采矿/钓鱼任务） */
 export interface ActiveWorkSlot {
   slotId: string;
   category: FieldWorkCategory;
   taskId: string;
   assignedPokemonUid: string;
-  /** 若为农田种植，对应地块索引 0..maxFarmPlots-1 */
   plotIndex?: number;
   progressMs: number;
   pausedReason?: 'starving';
+}
+
+/** 被动农田梯田地块运行时状态（长周期生长 + 可选单园艺主管自动收获续种） */
+export interface FarmPlotState {
+  plotIndex: number;
+  cropTaskId: string | null;
+  progressMs: number;
+  readyToHarvest: boolean;
 }
 
 /** 运行时活跃探险小队（1~3只主队宝可梦组队） */

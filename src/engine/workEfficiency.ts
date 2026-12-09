@@ -10,6 +10,7 @@ import type {
   WorkshopCategory,
 } from '@/types';
 import { getBuildingLevel, getGlobalBuildingSpeedBonusPct } from './capacity';
+import { getMasteryBonuses } from './mastery';
 
 export interface ComputedWorkStats {
   effectiveDurationMs: number;
@@ -120,15 +121,23 @@ export function calculatePokemonWorkStats(
   nowMs: number,
   playerSkillLevel = 1,
   buildings: Readonly<Record<string, BuildingState>> = {},
+  masteryLevel = 1,
 ): ComputedWorkStats {
   const mods = collectPokemonTraitModifiers(pokemon, category, nowMs);
+  const mastery = getMasteryBonuses(masteryLevel);
 
   const pokemonLevelSpeed = (pokemon.level - 1) * 1.2;
   const playerSkillSpeed = (playerSkillLevel - 1) * 1.5;
   const buildingGlobalSpeed = getGlobalBuildingSpeedBonusPct(buildings);
 
   const speedBonusPct = Number(
-    (pokemonLevelSpeed + playerSkillSpeed + buildingGlobalSpeed + mods.speedPct).toFixed(1),
+    (
+      pokemonLevelSpeed +
+      playerSkillSpeed +
+      buildingGlobalSpeed +
+      mods.speedPct +
+      mastery.speedBonusPct
+    ).toFixed(1),
   );
 
   const effectiveDurationMs = Math.max(
@@ -143,7 +152,9 @@ export function calculatePokemonWorkStats(
 
   return {
     effectiveDurationMs,
-    doubleDropChance: Number(mods.doubleDropChance.toFixed(4)),
+    doubleDropChance: Number(
+      Math.min(0.95, mods.doubleDropChance + mastery.doubleDropChance).toFixed(4),
+    ),
     effectiveSatietyCost,
     expMultiplier: Number((1 + mods.expGainPct / 100).toFixed(3)),
     speedBonusPct,
@@ -161,6 +172,7 @@ export function calculateWorkshopStats(
   category: WorkshopCategory,
   baseDurationMs: number,
   nowMs: number,
+  masteryLevel = 1,
 ): {
   effectiveDurationMs: number;
   doubleOutputChance: number;
@@ -168,8 +180,11 @@ export function calculateWorkshopStats(
   activeAssistant: PokemonInstance | null;
 } {
   const playerLevel = state.playerSkills[category]?.level ?? 1;
+  const mastery = getMasteryBonuses(masteryLevel);
   let speedBonusPct =
-    (playerLevel - 1) * 1.5 + getGlobalBuildingSpeedBonusPct(state.buildings);
+    (playerLevel - 1) * 1.5 +
+    getGlobalBuildingSpeedBonusPct(state.buildings) +
+    mastery.speedBonusPct;
 
   if (category === 'crafting') {
     const lv = getBuildingLevel(state.buildings, 'crafting_workshop');
@@ -179,7 +194,7 @@ export function calculateWorkshopStats(
     speedBonusPct += lv * (BUILDINGS_REGISTRY['gourmet_kitchen']?.effectValuePerLevel ?? 10);
   }
 
-  let doubleOutputChance = 0;
+  let doubleOutputChance = category === 'construction' ? 0 : mastery.doubleDropChance;
   let activeAssistant: PokemonInstance | null = null;
 
   const assistantUid = state.workshopAssistants[category];
@@ -195,7 +210,7 @@ export function calculateWorkshopStats(
       // 驻场宝可梦提供基础 15% + 等级*1.2% 协助加速，并叠加其对应特性加成
       speedBonusPct += 15 + candidate.level * 1.2 + mods.speedPct;
       if (category !== 'construction') {
-        doubleOutputChance = Math.min(0.8, 0.05 + mods.doubleDropChance);
+        doubleOutputChance = Math.min(0.85, doubleOutputChance + 0.05 + mods.doubleDropChance);
       }
     }
   }

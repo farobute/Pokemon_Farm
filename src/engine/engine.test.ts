@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   advanceGameTick,
+  applyMasteryExpGain,
   calculatePokemonWorkStats,
   deductSatietyWithAutoEat,
   evolvePokemonInstance,
   feedPokemonDish,
   getEcologyWarehouseExpansionCost,
+  getMasteryEntry,
   getMaxWarehouseCapacity,
   simulateOfflineProgress,
 } from '@/engine';
@@ -49,6 +51,11 @@ function makeStarterSave(): GameSaveState {
       construction: { category: 'construction', level: 1, exp: 0 },
     },
     buildings: {},
+    masteryById: {},
+    farmPlots: [
+      { plotIndex: 0, cropTaskId: null, progressMs: 0, readyToHarvest: false },
+    ],
+    farmSupervisorUid: null,
     activeWorkSlots: {
       'work:p1': {
         slotId: 'work:p1',
@@ -203,5 +210,64 @@ describe('Core idle engine mechanics', () => {
     expect(
       getMaxWarehouseCapacity({ ecological_pasture: { buildingId: 'ecological_pasture', level: 1 } }, 2),
     ).toBe(70);
+  });
+
+  it('accumulates per-entry mastery independently and improves task efficiency', () => {
+    const res1 = applyMasteryExpGain({}, 'forage_edge_grove', 120);
+    expect(getMasteryEntry(res1.masteryById, 'forage_edge_grove').level).toBeGreaterThan(1);
+    expect(getMasteryEntry(res1.masteryById, 'chop_soft_birch').level).toBe(1);
+
+    const save = makeStarterSave();
+    const p1 = save.pokemonById['p1']!;
+    const lv1Stats = calculatePokemonWorkStats(p1, 'foraging', 4000, 2, 2000, 1, {}, 1);
+    const lv40Stats = calculatePokemonWorkStats(p1, 'foraging', 4000, 2, 2000, 1, {}, 40);
+    expect(lv40Stats.effectiveDurationMs).toBeLessThan(lv1Stats.effectiveDurationMs);
+    expect(lv40Stats.doubleDropChance).toBeGreaterThan(lv1Stats.doubleDropChance);
+  });
+
+  it('supports passive farming without supervisor (readyToHarvest) and multi-round auto-harvest with supervisor', () => {
+    const base = makeStarterSave();
+    // 1. Without supervisor: grows over 10+ min and stops at readyToHarvest
+    const passiveSave: GameSaveState = {
+      ...base,
+      activeWorkSlots: {},
+      inventory: {},
+      farmPlots: [
+        { plotIndex: 0, cropTaskId: 'farm_sweet_wheat', progressMs: 0, readyToHarvest: false },
+      ],
+      farmSupervisorUid: null,
+    };
+
+    const after15MinManual = simulateOfflineProgress(
+      passiveSave,
+      15 * 60 * 1000,
+      20 * 60 * 1000,
+      () => 0.2,
+    );
+    expect(after15MinManual.nextState.farmPlots[0]!.readyToHarvest).toBe(true);
+    expect(after15MinManual.nextState.inventory['sweet_wheat']).toBeUndefined();
+
+    // 2. With supervisor & food: auto-harvests multiple rounds over 30 min across 2 plots
+    const supervisedSave: GameSaveState = {
+      ...passiveSave,
+      inventory: { berry_stew: 10 },
+      buildings: { terraced_fields: { buildingId: 'terraced_fields', level: 1 } },
+      farmPlots: [
+        { plotIndex: 0, cropTaskId: 'farm_sweet_wheat', progressMs: 0, readyToHarvest: false },
+        { plotIndex: 1, cropTaskId: 'farm_sweet_wheat', progressMs: 0, readyToHarvest: false },
+      ],
+      farmSupervisorUid: 'p1',
+    };
+
+    const after30MinAuto = simulateOfflineProgress(
+      supervisedSave,
+      30 * 60 * 1000,
+      35 * 60 * 1000,
+      () => 0.2,
+    );
+    expect(after30MinAuto.nextState.inventory['sweet_wheat']).toBeGreaterThan(60);
+    expect(
+      getMasteryEntry(after30MinAuto.nextState.masteryById, 'farm_sweet_wheat').level,
+    ).toBeGreaterThan(1);
   });
 });

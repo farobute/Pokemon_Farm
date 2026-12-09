@@ -115,6 +115,7 @@ export function Sidebar({ onOpenSaveModal }: { onOpenSaveModal: () => void }) {
   const activeWorkSlots = useGameStore((s) => s.activeWorkSlots);
   const activeExpeditions = useGameStore((s) => s.activeExpeditions);
   const activeWorkshop = useGameStore((s) => s.activeWorkshop);
+  const farmPlots = useGameStore((s) => s.farmPlots);
   const ecologyPoints = useGameStore((s) => s.ecologyPoints);
   const ecologyWarehouseExpansions = useGameStore(
     (s) => s.ecologyWarehouseExpansions,
@@ -137,6 +138,7 @@ export function Sidebar({ onOpenSaveModal }: { onOpenSaveModal: () => void }) {
 
   const isCategoryRunning = (cat?: WorkCategory): boolean => {
     if (!cat) return false;
+    if (cat === 'farming') return farmPlots.some((p) => p.cropTaskId !== null);
     if (cat === 'exploration') return Object.keys(activeExpeditions).length > 0;
     if (cat === 'crafting' || cat === 'cooking' || cat === 'construction') {
       return activeWorkshop?.category === cat;
@@ -252,6 +254,8 @@ export function TopActivityBar() {
   const activeWorkSlots = useGameStore((s) => s.activeWorkSlots);
   const activeExpeditions = useGameStore((s) => s.activeExpeditions);
   const activeWorkshop = useGameStore((s) => s.activeWorkshop);
+  const farmPlots = useGameStore((s) => s.farmPlots);
+  const farmSupervisorUid = useGameStore((s) => s.farmSupervisorUid);
   const workshopAssistants = useGameStore((s) => s.workshopAssistants);
   const pokemonById = useGameStore((s) => s.pokemonById);
   const setActiveTab = useGameStore((s) => s.setActiveTab);
@@ -265,6 +269,8 @@ export function TopActivityBar() {
   };
 
   const workList = Object.values(activeWorkSlots);
+  const activeFarmCount = farmPlots.filter((p) => p.cropTaskId !== null).length;
+  const readyFarmCount = farmPlots.filter((p) => p.readyToHarvest && p.cropTaskId).length;
   const mainExp = activeExpeditions['main'];
   const workshopAssistUid = activeWorkshop
     ? workshopAssistants[activeWorkshop.category]
@@ -274,10 +280,28 @@ export function TopActivityBar() {
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/60 px-6 py-2.5 text-xs">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium text-slate-400">并行挂机线程：</span>
-        {workList.length === 0 && !mainExp && !activeWorkshop && (
+        {workList.length === 0 && !mainExp && !activeWorkshop && activeFarmCount === 0 && (
           <span className="text-slate-500">
             当前暂无运行中的任务（可在左侧选择野外生产、无人区探险或工坊开始挂机）
           </span>
+        )}
+        {activeFarmCount > 0 && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('farming')}
+            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 transition ${
+              readyFarmCount > 0
+                ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+            }`}
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-current" />
+            <span>
+              被动农田 ({activeFarmCount}块
+              {readyFarmCount > 0 ? ` · ${readyFarmCount}块待收获` : ''}
+              {farmSupervisorUid ? ` · 主管:${formatPokemonTag(farmSupervisorUid)}` : ''})
+            </span>
+          </button>
         )}
         {workList.map((slot) => (
           <button
