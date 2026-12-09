@@ -1,0 +1,480 @@
+import { Sparkles } from 'lucide-react';
+import {
+  EXPLORATION_ZONES_REGISTRY,
+  GATHERING_TASKS_REGISTRY,
+  INNATE_TRAITS_REGISTRY,
+  ITEMS_REGISTRY,
+  SPECIES_REGISTRY,
+} from '@/data';
+import {
+  getAvailableEvolutionTarget,
+  getMaxPartyCapacity,
+  getRequiredExpForNextLevel,
+} from '@/engine';
+import { useGameStore } from '@/store/useGameStore';
+import type { PokemonInstance } from '@/types';
+import {
+  formatDurationChinese,
+  TIER_BADGE_CLASSES,
+  TIER_LABELS,
+  TYPE_BADGE_CLASSES,
+  TYPE_LABELS,
+  WORK_CATEGORY_ICONS,
+  WORK_CATEGORY_LABELS,
+} from '@/utils/format';
+
+function describeAssignment(
+  poke: PokemonInstance,
+  activeWorkSlots: ReturnType<typeof useGameStore.getState>['activeWorkSlots'],
+  activeExpeditions: ReturnType<typeof useGameStore.getState>['activeExpeditions'],
+): { text: string; starving: boolean } {
+  const slotId = poke.assignedSlotId;
+  if (!slotId) return { text: '空闲待命', starving: poke.currentSatiety <= 0 };
+
+  if (slotId === 'expedition:main') {
+    const exp = activeExpeditions['main'];
+    const zone = exp ? EXPLORATION_ZONES_REGISTRY[exp.zoneId] : undefined;
+    return {
+      text: `探险中：${zone?.name ?? '未知区域'}`,
+      starving: exp?.pausedReason === 'starving' || poke.currentSatiety <= 0,
+    };
+  }
+
+  if (slotId.startsWith('assist:')) {
+    const cat = slotId.replace('assist:', '') as 'cooking' | 'crafting' | 'construction';
+    return {
+      text: `驻场协助：${WORK_CATEGORY_LABELS[cat]}`,
+      starving: poke.currentSatiety <= 0,
+    };
+  }
+
+  const slot = activeWorkSlots[slotId];
+  const task = slot ? GATHERING_TASKS_REGISTRY[slot.taskId] : undefined;
+  if (slot && task) {
+    return {
+      text: `${WORK_CATEGORY_LABELS[slot.category]}：${task.name}`,
+      starving: slot.pausedReason === 'starving' || poke.currentSatiety <= 0,
+    };
+  }
+
+  return { text: '空闲待命', starving: poke.currentSatiety <= 0 };
+}
+
+export function PartyPanel() {
+  const partyUids = useGameStore((s) => s.partyUids);
+  const pokemonById = useGameStore((s) => s.pokemonById);
+  const inventory = useGameStore((s) => s.inventory);
+  const buildings = useGameStore((s) => s.buildings);
+  const activeWorkSlots = useGameStore((s) => s.activeWorkSlots);
+  const activeExpeditions = useGameStore((s) => s.activeExpeditions);
+
+  const feedPokemon = useGameStore((s) => s.feedPokemon);
+  const setPokemonAutoEat = useGameStore((s) => s.setPokemonAutoEat);
+  const equipHeldItem = useGameStore((s) => s.equipHeldItem);
+  const evolvePokemon = useGameStore((s) => s.evolvePokemon);
+  const unassignPokemon = useGameStore((s) => s.unassignPokemon);
+  const moveToWarehouse = useGameStore((s) => s.moveToWarehouse);
+  const setActiveTab = useGameStore((s) => s.setActiveTab);
+
+  const maxParty = getMaxPartyCapacity(buildings);
+  const nowMs = Date.now();
+
+  const ownedDishes = Object.entries(inventory)
+    .filter(([id, qty]) => qty > 0 && ITEMS_REGISTRY[id]?.category === 'dish')
+    .map(([id, qty]) => ({ def: ITEMS_REGISTRY[id]!, qty }));
+
+  const allDishDefs = Object.values(ITEMS_REGISTRY).filter((i) => i.category === 'dish');
+
+  const ownedHeldItems = Object.entries(inventory)
+    .filter(([id, qty]) => qty > 0 && ITEMS_REGISTRY[id]?.category === 'held_item')
+    .map(([id, qty]) => ({ def: ITEMS_REGISTRY[id]!, qty }));
+
+  return (
+    <div>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/80 p-4">
+        <div>
+          <h2 className="text-lg font-bold text-slate-100">
+            主队伙伴与养成 ({partyUids.length} / {maxParty})
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-400">
+            主队中的宝可梦可同时委派到不同的野外生产岗位、探险小队或工坊协助槽。每次进化都将额外觉醒 1 个先天特性！
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('warehouse')}
+            className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+          >
+            前往仓库编队
+          </button>
+          {maxParty < 6 && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('construction')}
+              className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20"
+            >
+              扩建营帐解锁 6 宠上限
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
+        {partyUids.map((uid) => {
+          const poke = pokemonById[uid];
+          if (!poke) return null;
+          const species = SPECIES_REGISTRY[poke.speciesId];
+          const reqExp = getRequiredExpForNextLevel(poke.level);
+          const expPct = Math.min(100, Math.round((poke.exp / reqExp) * 100));
+          const satPct = Math.min(
+            100,
+            Math.round((poke.currentSatiety / poke.maxSatiety) * 100),
+          );
+
+          const evoTargetId = getAvailableEvolutionTarget(poke);
+          const evoTargetSpecies = evoTargetId ? SPECIES_REGISTRY[evoTargetId] : null;
+          const nextEvoRule = species?.evolutions[0];
+
+          const jobInfo = describeAssignment(poke, activeWorkSlots, activeExpeditions);
+          const heldDef = poke.heldItemId ? ITEMS_REGISTRY[poke.heldItemId] : null;
+          const validBuffs = poke.activeBuffs.filter((b) => b.expiresAtMs > nowMs);
+
+          return (
+            <div
+              key={uid}
+              className="flex flex-col rounded-xl border border-slate-800 bg-slate-900/75 p-4 shadow-sm"
+            >
+              {/* 顶部：名称、属性、等级 */}
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-slate-700/80 bg-slate-800/90 text-2xl">
+                    {species?.emoji ?? '🐾'}
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono text-xs text-slate-500">
+                        #{String(species?.dexNumber ?? 0).padStart(3, '0')}
+                      </span>
+                      <h3 className="text-base font-bold text-slate-100">
+                        {species?.name ?? poke.speciesId}
+                      </h3>
+                    </div>
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {species?.types.map((t) => (
+                        <span
+                          key={t}
+                          className={`rounded border px-1.5 py-0.5 text-[11px] font-medium ${TYPE_BADGE_CLASSES[t]}`}
+                        >
+                          {TYPE_LABELS[t]}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="text-right">
+                  <span className="inline-block rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-bold text-emerald-300">
+                    Lv.{poke.level}
+                  </span>
+                  {nextEvoRule && !evoTargetSpecies && (
+                    <div className="mt-1 text-[11px] text-slate-500">
+                      Lv.{nextEvoRule.requiredLevel} 可进化
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* 进化觉醒按钮 */}
+              {evoTargetSpecies && (
+                <button
+                  type="button"
+                  onClick={() => evolvePokemon(uid)}
+                  className="mt-3 flex items-center justify-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-500/20 py-2 text-xs font-bold text-amber-200 transition hover:bg-amber-500/30"
+                >
+                  <Sparkles className="h-4 w-4 text-amber-300" />
+                  进化为 {evoTargetSpecies.emoji} {evoTargetSpecies.name}（觉醒新先天特性！）
+                </button>
+              )}
+
+              {/* 当前工作岗位与工作适性 */}
+              <div className="mt-3 rounded-lg border border-slate-800/90 bg-slate-950/60 p-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={
+                      jobInfo.starving
+                        ? 'font-semibold text-rose-400'
+                        : poke.assignedSlotId
+                          ? 'font-medium text-emerald-300'
+                          : 'text-slate-400'
+                    }
+                  >
+                    {jobInfo.starving ? '⚠️ 饥饿暂停中 · ' : '● '}
+                    {jobInfo.text}
+                  </span>
+                  <div className="flex gap-1.5">
+                    {poke.assignedSlotId && (
+                      <button
+                        type="button"
+                        onClick={() => unassignPokemon(uid)}
+                        className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300 hover:bg-slate-700"
+                      >
+                        召回空闲
+                      </button>
+                    )}
+                    {partyUids.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => moveToWarehouse(uid)}
+                        className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-400 hover:bg-slate-700 hover:text-slate-200"
+                      >
+                        存入仓库
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="mt-2 flex flex-wrap gap-1">
+                  {species?.workCapabilities.map((wc) => (
+                    <span
+                      key={wc}
+                      className="rounded bg-slate-900 px-1.5 py-0.5 text-[11px] text-slate-300"
+                    >
+                      {WORK_CATEGORY_ICONS[wc]} {WORK_CATEGORY_LABELS[wc]}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {/* 经验条与饱食度条 */}
+              <div className="mt-3 space-y-2.5">
+                <div>
+                  <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+                    <span>成长经验</span>
+                    <span>
+                      {poke.exp} / {reqExp} ({expPct}%)
+                    </span>
+                  </div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-slate-800">
+                    <div
+                      className="h-full bg-sky-400 transition-all"
+                      style={{ width: `${expPct}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="mb-1 flex justify-between text-[11px] text-slate-400">
+                    <span>工作饱食度</span>
+                    <span className={satPct <= 25 ? 'font-semibold text-rose-400' : ''}>
+                      {Math.round(poke.currentSatiety)} / {poke.maxSatiety} ({satPct}%)
+                    </span>
+                  </div>
+                  <div className="h-2 overflow-hidden rounded-full bg-slate-800">
+                    <div
+                      className={`h-full transition-all ${
+                        satPct <= 25
+                          ? 'bg-rose-500'
+                          : satPct <= 55
+                            ? 'bg-amber-400'
+                            : 'bg-emerald-500'
+                      }`}
+                      style={{ width: `${satPct}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* 手动投喂与自动进食槽 */}
+              <div className="mt-3 grid grid-cols-2 gap-2 rounded-lg border border-slate-800/80 bg-slate-950/50 p-2.5 text-xs">
+                <div>
+                  <label className="mb-1 block text-[11px] text-slate-400">
+                    自动进食口粮
+                  </label>
+                  <select
+                    value={poke.autoEatFoodId ?? ''}
+                    onChange={(e) =>
+                      setPokemonAutoEat(
+                        uid,
+                        e.target.value || null,
+                        poke.autoEatThreshold,
+                      )
+                    }
+                    className="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200"
+                  >
+                    <option value="">关闭自动进食</option>
+                    {allDishDefs.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.icon} {d.name} (库存:{inventory[d.id] ?? 0})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[11px] text-slate-400">
+                    自动进食触发线
+                  </label>
+                  <select
+                    value={String(poke.autoEatThreshold)}
+                    onChange={(e) =>
+                      setPokemonAutoEat(
+                        uid,
+                        poke.autoEatFoodId,
+                        Number(e.target.value),
+                      )
+                    }
+                    className="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200"
+                  >
+                    <option value="0.2">低于 20% 进食</option>
+                    <option value="0.3">低于 30% 进食</option>
+                    <option value="0.5">低于 50% 进食</option>
+                    <option value="0.7">低于 70% 进食</option>
+                  </select>
+                </div>
+
+                {ownedDishes.length > 0 && (
+                  <div className="col-span-2 mt-1 flex flex-wrap items-center gap-1.5 border-t border-slate-800/80 pt-2">
+                    <span className="text-[11px] text-slate-400">立即投喂：</span>
+                    {ownedDishes.map(({ def, qty }) => (
+                      <button
+                        key={def.id}
+                        type="button"
+                        onClick={() => feedPokemon(uid, def.id)}
+                        title={def.description}
+                        className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] text-slate-200 hover:border-emerald-500/50 hover:bg-slate-700"
+                      >
+                        {def.icon} {def.name} ×{qty}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* 先天特性 + 限时料理 Buff */}
+              <div className="mt-3 border-t border-slate-800/80 pt-3 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-300">
+                    先天特性 ({poke.innateTraits.length} / 3)
+                  </span>
+                  {validBuffs.map((b) => (
+                    <span
+                      key={b.sourceItemId}
+                      className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-300"
+                    >
+                      🍵 特性×{b.innateTraitMultiplier} (
+                      {formatDurationChinese(b.expiresAtMs - nowMs)})
+                    </span>
+                  ))}
+                </div>
+                <div className="mt-1.5 space-y-1.5">
+                  {poke.innateTraits.map((t) => {
+                    const tDef = INNATE_TRAITS_REGISTRY[t.traitId];
+                    const val = tDef?.effect.valueByTier[t.tier] ?? 0;
+                    const formattedVal =
+                      tDef?.effect.modifier === 'double_drop_chance'
+                        ? `+${Math.round(val * 100)}%`
+                        : `${tDef?.effect.modifier === 'satiety_cost_reduce' ? '-' : '+'}${val}%`;
+
+                    return (
+                      <div
+                        key={t.traitId}
+                        className="flex items-center justify-between rounded-lg bg-slate-950/60 px-2.5 py-1.5"
+                      >
+                        <div>
+                          <span className="font-medium text-slate-200">
+                            {tDef?.name ?? t.traitId}
+                          </span>
+                          <span className="ml-1.5 text-[11px] text-slate-400">
+                            {tDef?.description} ({formattedVal})
+                          </span>
+                        </div>
+                        <span
+                          className={`rounded border px-1.5 py-0.5 text-[11px] font-semibold ${TIER_BADGE_CLASSES[t.tier]}`}
+                        >
+                          {TIER_LABELS[t.tier]}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 后天特性（携带道具槽） */}
+              <div className="mt-3 border-t border-slate-800/80 pt-3 text-xs">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="font-semibold text-slate-300">
+                    后天特性（携带道具）
+                  </span>
+                  {heldDef && (
+                    <button
+                      type="button"
+                      onClick={() => equipHeldItem(uid, null)}
+                      className="text-[11px] text-slate-400 hover:text-rose-300"
+                    >
+                      卸下道具
+                    </button>
+                  )}
+                </div>
+
+                {heldDef ? (
+                  <div className="flex items-center justify-between rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-2">
+                    <div>
+                      <div className="font-semibold text-emerald-200">
+                        {heldDef.icon} {heldDef.name} · {heldDef.heldTrait?.name}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-300">
+                        {heldDef.heldTrait?.description}
+                      </div>
+                    </div>
+                    <span
+                      className={`rounded border px-1.5 py-0.5 text-[11px] font-semibold ${TIER_BADGE_CLASSES[heldDef.tier]}`}
+                    >
+                      {TIER_LABELS[heldDef.tier]}
+                    </span>
+                  </div>
+                ) : (
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      if (e.target.value) equipHeldItem(uid, e.target.value);
+                    }}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-300"
+                  >
+                    <option value="">
+                      {ownedHeldItems.length > 0
+                        ? '选择背包中的携带道具装备...'
+                        : '暂无携带道具（可在【道具加工】制作凸凸头盔/采集篮等）'}
+                    </option>
+                    {ownedHeldItems.map(({ def, qty }) => (
+                      <option key={def.id} value={def.id}>
+                        {def.icon} {def.name} [{TIER_LABELS[def.tier]}] -{' '}
+                        {def.heldTrait?.description} (×{qty})
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </div>
+          );
+        })}
+
+        {/* 空余主队槽位提示卡 */}
+        {Array.from({ length: Math.max(0, maxParty - partyUids.length) }).map((_, i) => (
+          <div
+            key={`empty-${i}`}
+            className="flex min-h-[220px] flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/30 p-6 text-center"
+          >
+            <div className="text-2xl opacity-50">➕</div>
+            <div className="mt-2 text-sm font-semibold text-slate-400">
+              空闲主队席位 #{partyUids.length + i + 1}
+            </div>
+            <p className="mt-1 max-w-xs text-xs text-slate-500">
+              前往【无人区探险】收服野生宝可梦，并在【宝可梦仓库】中择优编入主队并行工作！
+            </p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

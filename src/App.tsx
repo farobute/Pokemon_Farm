@@ -1,90 +1,116 @@
-import { Sidebar } from '@/components/layout/Sidebar';
-import { STARTER_INNATE_TRAITS, STARTER_SPECIES_REGISTRY } from '@/data';
+import { useEffect, useState } from 'react';
+import { OfflineReportModal, SaveManagerModal } from '@/components/common/Modals';
+import { Sidebar, TopActivityBar } from '@/components/layout/Sidebar';
+import { InventoryPanel } from '@/components/party/InventoryPanel';
+import { PartyPanel } from '@/components/party/PartyPanel';
+import { PokedexPanel } from '@/components/party/PokedexPanel';
+import { WarehousePanel } from '@/components/party/WarehousePanel';
+import { ExplorationPanel } from '@/components/work/ExplorationPanel';
+import { GatheringPanel } from '@/components/work/GatheringPanel';
+import { ConstructionPanel } from '@/components/workshop/ConstructionPanel';
+import { WorkshopPanel } from '@/components/workshop/WorkshopPanel';
+import { DEFAULT_TICK_INTERVAL_MS } from '@/engine';
 import { useGameStore } from '@/store/useGameStore';
 
 export function App() {
   const activeTab = useGameStore((s) => s.activeTab);
-  const partyUids = useGameStore((s) => s.partyUids);
-  const pokemonById = useGameStore((s) => s.pokemonById);
+  const activityLogs = useGameStore((s) => s.activityLogs);
+  const hydrateOnBoot = useGameStore((s) => s.hydrateOnBoot);
+  const tick = useGameStore((s) => s.tick);
+  const saveNow = useGameStore((s) => s.saveNow);
+
+  const [saveModalOpen, setSaveModalOpen] = useState(false);
+
+  // 启动加载存档与离线补偿结算 + 100ms 主游戏循环 + 定时/卸载自动保存
+  useEffect(() => {
+    hydrateOnBoot();
+
+    let lastTime = Date.now();
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      const delta = Math.max(0, now - lastTime);
+      lastTime = now;
+      tick(delta, now);
+    }, DEFAULT_TICK_INTERVAL_MS);
+
+    const autoSaveTimer = window.setInterval(() => {
+      saveNow();
+    }, 10_000);
+
+    const handleBeforeUnload = () => {
+      saveNow();
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    return () => {
+      window.clearInterval(timer);
+      window.clearInterval(autoSaveTimer);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [hydrateOnBoot, tick, saveNow]);
+
+  const renderMainPanel = () => {
+    switch (activeTab) {
+      case 'party':
+        return <PartyPanel />;
+      case 'warehouse':
+        return <WarehousePanel />;
+      case 'pokedex':
+        return <PokedexPanel />;
+      case 'inventory':
+        return <InventoryPanel />;
+      case 'foraging':
+      case 'farming':
+      case 'woodcutting':
+      case 'mining':
+      case 'fishing':
+        return <GatheringPanel category={activeTab} />;
+      case 'exploration':
+        return <ExplorationPanel />;
+      case 'crafting':
+      case 'cooking':
+        return <WorkshopPanel category={activeTab} />;
+      case 'construction':
+        return <ConstructionPanel />;
+    }
+  };
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-slate-950 text-slate-100">
-      <Sidebar />
+      <Sidebar onOpenSaveModal={() => setSaveModalOpen(true)} />
 
-      <main className="flex-1 overflow-y-auto p-6">
-        <header className="mb-6 flex items-center justify-between border-b border-slate-800 pb-4">
-          <div>
-            <h2 className="text-xl font-bold text-slate-100">
-              无人区农场控制台 · <span className="text-emerald-400">{activeTab}</span>
-            </h2>
-            <p className="mt-1 text-sm text-slate-400">
-              工程基础骨架已就绪。派遣队伍宝可梦协同完成种植、采集、伐木、采矿、钓鱼与探险，逐步建设超级生态农场。
-            </p>
-          </div>
-        </header>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <TopActivityBar />
 
-        <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {partyUids.map((uid) => {
-            const instance = pokemonById[uid];
-            if (!instance) return null;
-            const species = STARTER_SPECIES_REGISTRY[instance.speciesId];
-            return (
-              <div
-                key={uid}
-                className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 shadow-sm"
+        <main className="flex-1 overflow-y-auto p-6">{renderMainPanel()}</main>
+
+        {/* 底部实时生态农场日志条 */}
+        <footer className="border-t border-slate-800 bg-slate-900/80 px-6 py-2">
+          <div className="flex items-center gap-3 overflow-x-auto text-xs whitespace-nowrap">
+            <span className="font-semibold text-slate-500">农场动态：</span>
+            {activityLogs.slice(0, 3).map((log) => (
+              <span
+                key={log.id}
+                className={`rounded px-2 py-0.5 ${
+                  log.kind === 'capture'
+                    ? 'bg-emerald-500/15 text-emerald-300'
+                    : log.kind === 'evolution'
+                      ? 'bg-amber-500/20 font-semibold text-amber-200'
+                      : 'bg-slate-800/70 text-slate-300'
+                }`}
               >
-                <div className="flex items-center justify-between">
-                  <div>
-                    <span className="text-xs text-slate-400">
-                      #{String(species?.dexNumber ?? 0).padStart(3, '0')}
-                    </span>
-                    <h3 className="text-base font-bold text-emerald-300">
-                      {species?.name ?? instance.speciesId}
-                    </h3>
-                  </div>
-                  <span className="rounded-md bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-200">
-                    Lv.{instance.level}
-                  </span>
-                </div>
+                {log.message}
+              </span>
+            ))}
+          </div>
+        </footer>
+      </div>
 
-                <div className="mt-3">
-                  <div className="mb-1 flex justify-between text-xs text-slate-400">
-                    <span>饱食度</span>
-                    <span>
-                      {instance.currentSatiety} / {instance.maxSatiety}
-                    </span>
-                  </div>
-                  <div className="h-2 overflow-hidden rounded-full bg-slate-800">
-                    <div
-                      className="h-full bg-emerald-500"
-                      style={{
-                        width: `${Math.round(
-                          (instance.currentSatiety / instance.maxSatiety) * 100,
-                        )}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-
-                <div className="mt-3 border-t border-slate-800/80 pt-3 text-xs text-slate-300">
-                  <div className="font-medium text-slate-400">先天特性</div>
-                  {instance.innateTraits.map((t) => {
-                    const traitDef = STARTER_INNATE_TRAITS[t.traitId];
-                    return (
-                      <div key={t.traitId} className="mt-1 flex items-center justify-between">
-                        <span>{traitDef?.name ?? t.traitId}</span>
-                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] text-emerald-300">
-                          {t.tier}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
-        </section>
-      </main>
+      <OfflineReportModal />
+      <SaveManagerModal
+        open={saveModalOpen}
+        onClose={() => setSaveModalOpen(false)}
+      />
     </div>
   );
 }

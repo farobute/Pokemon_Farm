@@ -1,81 +1,627 @@
 import { create } from 'zustand';
-import { advanceGameTick } from '@/engine/tick';
 import {
-  CURRENT_SAVE_VERSION,
-  type GameSaveState,
-  type PokemonInstance,
-  type WorkCategory,
+  BUILDINGS_REGISTRY,
+  EXPLORATION_ZONES_REGISTRY,
+  GATHERING_TASKS_REGISTRY,
+  INNATE_TRAITS_REGISTRY,
+  ITEMS_REGISTRY,
+  RECIPES_REGISTRY,
+  SPECIES_REGISTRY,
+} from '@/data';
+import {
+  advanceGameTick,
+  calculateReleaseEcologyPoints,
+  canPokemonPerformWork,
+  evolvePokemonInstance,
+  feedPokemonDish,
+  getBuildingLevel,
+  getMaxFarmPlots,
+  getMaxPartyCapacity,
+  hasRequiredItems,
+  simulateOfflineProgress,
+} from '@/engine';
+import type {
+  AutoCatchPolicy,
+  GameSaveState,
+  OfflineProgressReport,
+  WorkCategory,
+  WorkshopCategory,
 } from '@/types';
+import { TIER_LABELS } from '@/utils/format';
+import {
+  createInitialGameState,
+  exportSaveToJson,
+  importSaveFromJson,
+  loadFromLocalStorage,
+  saveToLocalStorage,
+} from './savePersistence';
 
-const ALL_WORK_CATEGORIES: readonly WorkCategory[] = [
-  'farming',
-  'foraging',
-  'woodcutting',
-  'mining',
-  'fishing',
-  'exploration',
-  'cooking',
-  'crafting',
-  'construction',
-];
+export type NavTabId =
+  | WorkCategory
+  | 'party'
+  | 'warehouse'
+  | 'pokedex'
+  | 'inventory';
 
-function createInitialGameState(nowMs = Date.now()): GameSaveState {
-  const starterUid = 'starter-bulbasaur-001';
-  const starterBulbasaur: PokemonInstance = {
-    uid: starterUid,
-    speciesId: 'bulbasaur',
-    level: 1,
-    exp: 0,
-    currentSatiety: 100,
-    maxSatiety: 100,
-    innateTraits: [{ traitId: 'forest_gatherer', tier: 'uncommon' }],
-    heldItemId: null,
-    autoEatFoodId: 'berry_stew',
-    autoEatThreshold: 0.3,
-    activeBuffs: [],
-    assignedSlotId: null,
-  };
+/**
+ * 内部辅助：将指定宝可梦从所有当前岗位（野外工作 / 农田 / 探险小队 / 工坊驻场）安全解绑
+ */
+function detachPokemonFromAllJobs(
+  state: GameSaveState,
+  pokemonUid: string,
+): Pick<
+  GameSaveState,
+  'pokemonById' | 'activeWorkSlots' | 'activeExpeditions' | 'workshopAssistants'
+> {
+  const pokemonById = { ...state.pokemonById };
+  const activeWorkSlots = { ...state.activeWorkSlots };
+  const activeExpeditions = { ...state.activeExpeditions };
+  const workshopAssistants = { ...state.workshopAssistants };
 
-  const playerSkills = Object.fromEntries(
-    ALL_WORK_CATEGORIES.map((category) => [
-      category,
-      { category, level: 1, exp: 0 },
-    ]),
-  ) as GameSaveState['playerSkills'];
+  for (const [slotId, slot] of Object.entries(activeWorkSlots)) {
+    if (slot.assignedPokemonUid === pokemonUid) {
+      delete activeWorkSlots[slotId];
+    }
+  }
+
+  for (const [expId, exp] of Object.entries(activeExpeditions)) {
+    if (exp.squadPokemonUids.includes(pokemonUid)) {
+      const nextSquad = exp.squadPokemonUids.filter((u) => u !== pokemonUid);
+      if (nextSquad.length === 0) {
+        delete activeExpeditions[expId];
+      } else {
+        activeExpeditions[expId] = { ...exp, squadPokemonUids: nextSquad };
+      }
+    }
+  }
+
+  for (const cat of ['cooking', 'crafting', 'construction'] as const) {
+    if (workshopAssistants[cat] === pokemonUid) {
+      delete workshopAssistants[cat];
+    }
+  }
+
+  const target = pokemonById[pokemonUid];
+  if (target && target.assignedSlotId !== null) {
+    pokemonById[pokemonUid] = { ...target, assignedSlotId: null };
+  }
 
   return {
-    version: CURRENT_SAVE_VERSION,
-    lastSavedAtMs: nowMs,
-    partyUids: [starterUid],
-    pokemonById: {
-      [starterUid]: starterBulbasaur,
-    },
-    discoveredSpeciesIds: ['bulbasaur'],
-    inventory: {
-      oran_berry: 5,
-      berry_stew: 3,
-      poke_ball: 3,
-    },
-    ecologyPoints: 0,
-    playerSkills,
-    buildings: {},
-    activeWorkSlots: {},
-    activeExpeditions: {},
+    pokemonById,
+    activeWorkSlots,
+    activeExpeditions,
+    workshopAssistants,
   };
 }
 
 export interface GameStore extends GameSaveState {
-  activeTab: WorkCategory | 'party' | 'warehouse' | 'inventory';
-  setActiveTab: (tab: GameStore['activeTab']) => void;
+  activeTab: NavTabId;
+  offlineReport: OfflineProgressReport | null;
+  hydrated: boolean;
+
+  setActiveTab: (tab: NavTabId) => void;
+  hydrateOnBoot: () => void;
+  dismissOfflineReport: () => void;
   tick: (deltaMs: number, nowMs?: number) => void;
+  saveNow: () => void;
+  exportSave: () => string;
+  importSave: (jsonText: string) => boolean;
   resetNewGame: () => void;
+
+  // 野外生产与农田委派
+  assignFieldTask: (pokemonUid: string, taskId: string, plotIndex?: number) => void;
+  stopWorkSlot: (slotId: string) => void;
+  unassignPokemon: (pokemonUid: string) => void;
+
+  // 无人区探险与自动投球
+  startExpedition: (zoneId: string, squadPokemonUids: string[]) => void;
+  stopExpedition: () => void;
+  updateAutoCatchPolicy: (patch: Partial<AutoCatchPolicy>) => void;
+
+  // 玩家工坊与基建
+  startWorkshopRecipe: (recipeId: string, count: number | null) => void;
+  startBuildingUpgrade: (buildingId: string) => void;
+  stopWorkshop: () => void;
+  setWorkshopAssistant: (category: WorkshopCategory, pokemonUid: string | null) => void;
+
+  // 宝可梦养成、携带物、进食与进化
+  feedPokemon: (pokemonUid: string, dishItemId: string) => void;
+  setPokemonAutoEat: (
+    pokemonUid: string,
+    foodItemId: string | null,
+    threshold: number,
+  ) => void;
+  equipHeldItem: (pokemonUid: string, itemId: string | null) => void;
+  evolvePokemon: (pokemonUid: string) => void;
+
+  // 主队编成、仓库放生与生态兑换
+  moveToParty: (pokemonUid: string) => void;
+  moveToWarehouse: (pokemonUid: string) => void;
+  releasePokemon: (pokemonUid: string) => void;
+  redeemEcologyItem: (itemId: string) => void;
 }
 
-export const useGameStore = create<GameStore>((set) => ({
+export const useGameStore = create<GameStore>((set, get) => ({
   ...createInitialGameState(),
   activeTab: 'party',
+  offlineReport: null,
+  hydrated: false,
+
   setActiveTab: (tab) => set({ activeTab: tab }),
+
+  hydrateOnBoot: () => {
+    if (get().hydrated) return;
+    const now = Date.now();
+    const loaded = loadFromLocalStorage(now);
+    if (!loaded) {
+      set({ hydrated: true });
+      return;
+    }
+    const elapsed = Math.max(0, now - loaded.lastSavedAtMs);
+    const { nextState, report } = simulateOfflineProgress(loaded, elapsed, now);
+    saveToLocalStorage(nextState);
+    set({
+      ...nextState,
+      offlineReport: report,
+      hydrated: true,
+    });
+  },
+
+  dismissOfflineReport: () => set({ offlineReport: null }),
+
   tick: (deltaMs, nowMs = Date.now()) =>
     set((state) => advanceGameTick(state, deltaMs, nowMs)),
-  resetNewGame: () => set({ ...createInitialGameState(), activeTab: 'party' }),
+
+  saveNow: () => {
+    const now = Date.now();
+    set({ lastSavedAtMs: now });
+    saveToLocalStorage(get());
+  },
+
+  exportSave: () => exportSaveToJson(get()),
+
+  importSave: (jsonText) => {
+    const now = Date.now();
+    const imported = importSaveFromJson(jsonText, now);
+    if (!imported) return false;
+    saveToLocalStorage(imported);
+    set({
+      ...imported,
+      lastSavedAtMs: now,
+      offlineReport: null,
+    });
+    return true;
+  },
+
+  resetNewGame: () => {
+    const fresh = createInitialGameState(Date.now());
+    saveToLocalStorage(fresh);
+    set({
+      ...fresh,
+      activeTab: 'party',
+      offlineReport: null,
+    });
+  },
+
+  assignFieldTask: (pokemonUid, taskId, plotIndex) =>
+    set((state) => {
+      const task = GATHERING_TASKS_REGISTRY[taskId];
+      const poke = state.pokemonById[pokemonUid];
+      if (!task || !poke || !state.partyUids.includes(pokemonUid)) return state;
+      if (!canPokemonPerformWork(poke, task.category)) return state;
+      if (state.playerSkills[task.category].level < task.requiredPlayerLevel) {
+        return state;
+      }
+
+      const cleaned = detachPokemonFromAllJobs(state, pokemonUid);
+      const activeWorkSlots = { ...cleaned.activeWorkSlots };
+      const pokemonById = { ...cleaned.pokemonById };
+
+      let slotId = `work:${pokemonUid}`;
+      if (task.category === 'farming') {
+        const maxPlots = getMaxFarmPlots(state.buildings);
+        const targetPlot = plotIndex ?? 0;
+        if (targetPlot < 0 || targetPlot >= maxPlots) return state;
+        slotId = `farm:${targetPlot}`;
+        const existingSlot = activeWorkSlots[slotId];
+        if (existingSlot) {
+          const oldWorker = pokemonById[existingSlot.assignedPokemonUid];
+          if (oldWorker) {
+            pokemonById[oldWorker.uid] = { ...oldWorker, assignedSlotId: null };
+          }
+        }
+      }
+
+      activeWorkSlots[slotId] = {
+        slotId,
+        category: task.category,
+        taskId,
+        assignedPokemonUid: pokemonUid,
+        plotIndex: task.category === 'farming' ? (plotIndex ?? 0) : undefined,
+        progressMs: 0,
+        pausedReason: poke.currentSatiety <= 0 ? 'starving' : undefined,
+      };
+
+      pokemonById[pokemonUid] = {
+        ...pokemonById[pokemonUid]!,
+        assignedSlotId: slotId,
+      };
+
+      return {
+        ...cleaned,
+        pokemonById,
+        activeWorkSlots,
+      };
+    }),
+
+  stopWorkSlot: (slotId) =>
+    set((state) => {
+      const slot = state.activeWorkSlots[slotId];
+      if (!slot) return state;
+      const activeWorkSlots = { ...state.activeWorkSlots };
+      delete activeWorkSlots[slotId];
+      const pokemonById = { ...state.pokemonById };
+      const worker = pokemonById[slot.assignedPokemonUid];
+      if (worker && worker.assignedSlotId === slotId) {
+        pokemonById[worker.uid] = { ...worker, assignedSlotId: null };
+      }
+      return { activeWorkSlots, pokemonById };
+    }),
+
+  unassignPokemon: (pokemonUid) =>
+    set((state) => detachPokemonFromAllJobs(state, pokemonUid)),
+
+  startExpedition: (zoneId, squadPokemonUids) =>
+    set((state) => {
+      const zone = EXPLORATION_ZONES_REGISTRY[zoneId];
+      if (!zone) return state;
+      if (state.playerSkills.exploration.level < zone.requiredPlayerLevel) {
+        return state;
+      }
+      const uniqueSquad = Array.from(new Set(squadPokemonUids))
+        .filter((uid) => state.partyUids.includes(uid) && Boolean(state.pokemonById[uid]))
+        .slice(0, 3);
+      if (uniqueSquad.length === 0) return state;
+
+      // 先释放旧探险队员
+      let nextPartial: Pick<
+        GameSaveState,
+        'pokemonById' | 'activeWorkSlots' | 'activeExpeditions' | 'workshopAssistants'
+      > = {
+        pokemonById: { ...state.pokemonById },
+        activeWorkSlots: { ...state.activeWorkSlots },
+        activeExpeditions: { ...state.activeExpeditions },
+        workshopAssistants: { ...state.workshopAssistants },
+      };
+
+      const oldExp = nextPartial.activeExpeditions['main'];
+      if (oldExp) {
+        for (const oldUid of oldExp.squadPokemonUids) {
+          const p = nextPartial.pokemonById[oldUid];
+          if (p && p.assignedSlotId === 'expedition:main') {
+            nextPartial.pokemonById[oldUid] = { ...p, assignedSlotId: null };
+          }
+        }
+        delete nextPartial.activeExpeditions['main'];
+      }
+
+      for (const uid of uniqueSquad) {
+        nextPartial = detachPokemonFromAllJobs(
+          { ...state, ...nextPartial },
+          uid,
+        );
+      }
+
+      for (const uid of uniqueSquad) {
+        const p = nextPartial.pokemonById[uid];
+        if (p) {
+          nextPartial.pokemonById[uid] = { ...p, assignedSlotId: 'expedition:main' };
+        }
+      }
+
+      nextPartial.activeExpeditions['main'] = {
+        slotId: 'main',
+        zoneId,
+        squadPokemonUids: uniqueSquad,
+        progressMs: 0,
+      };
+
+      return nextPartial;
+    }),
+
+  stopExpedition: () =>
+    set((state) => {
+      const exp = state.activeExpeditions['main'];
+      if (!exp) return state;
+      const pokemonById = { ...state.pokemonById };
+      for (const uid of exp.squadPokemonUids) {
+        const p = pokemonById[uid];
+        if (p && p.assignedSlotId === 'expedition:main') {
+          pokemonById[uid] = { ...p, assignedSlotId: null };
+        }
+      }
+      const activeExpeditions = { ...state.activeExpeditions };
+      delete activeExpeditions['main'];
+      return { pokemonById, activeExpeditions };
+    }),
+
+  updateAutoCatchPolicy: (patch) =>
+    set((state) => ({
+      autoCatchPolicy: { ...state.autoCatchPolicy, ...patch },
+    })),
+
+  startWorkshopRecipe: (recipeId, count) =>
+    set((state) => {
+      const recipe = RECIPES_REGISTRY[recipeId];
+      if (!recipe) return state;
+      if (state.playerSkills[recipe.category].level < recipe.requiredPlayerLevel) {
+        return state;
+      }
+      if (recipe.requiredBuildingId) {
+        const bLv = getBuildingLevel(state.buildings, recipe.requiredBuildingId);
+        if (bLv < (recipe.requiredBuildingLevel ?? 1)) return state;
+      }
+      if (!hasRequiredItems(state.inventory, recipe.inputs)) return state;
+
+      return {
+        activeWorkshop: {
+          category: recipe.category,
+          targetId: recipe.id,
+          progressMs: 0,
+          remainingCount: count,
+        },
+      };
+    }),
+
+  startBuildingUpgrade: (buildingId) =>
+    set((state) => {
+      const bDef = BUILDINGS_REGISTRY[buildingId];
+      if (!bDef) return state;
+      if (state.playerSkills.construction.level < bDef.requiredConstructionLevel) {
+        return state;
+      }
+      const curLv = getBuildingLevel(state.buildings, buildingId);
+      const costs = bDef.costsByLevel[curLv];
+      if (curLv >= bDef.maxLevel || !costs || !hasRequiredItems(state.inventory, costs)) {
+        return state;
+      }
+      return {
+        activeWorkshop: {
+          category: 'construction',
+          targetId: buildingId,
+          progressMs: 0,
+          remainingCount: 1,
+        },
+      };
+    }),
+
+  stopWorkshop: () => set({ activeWorkshop: null }),
+
+  setWorkshopAssistant: (category, pokemonUid) =>
+    set((state) => {
+      if (pokemonUid === null) {
+        const prevUid = state.workshopAssistants[category];
+        const workshopAssistants = { ...state.workshopAssistants };
+        delete workshopAssistants[category];
+        const pokemonById = { ...state.pokemonById };
+        if (prevUid && pokemonById[prevUid]?.assignedSlotId === `assist:${category}`) {
+          pokemonById[prevUid] = { ...pokemonById[prevUid]!, assignedSlotId: null };
+        }
+        return { workshopAssistants, pokemonById };
+      }
+
+      const poke = state.pokemonById[pokemonUid];
+      if (
+        !poke ||
+        !state.partyUids.includes(pokemonUid) ||
+        !canPokemonPerformWork(poke, category)
+      ) {
+        return state;
+      }
+
+      const cleaned = detachPokemonFromAllJobs(state, pokemonUid);
+      const workshopAssistants = { ...cleaned.workshopAssistants };
+      const pokemonById = { ...cleaned.pokemonById };
+
+      const oldAssist = workshopAssistants[category];
+      if (oldAssist && pokemonById[oldAssist]) {
+        pokemonById[oldAssist] = { ...pokemonById[oldAssist]!, assignedSlotId: null };
+      }
+
+      workshopAssistants[category] = pokemonUid;
+      pokemonById[pokemonUid] = {
+        ...pokemonById[pokemonUid]!,
+        assignedSlotId: `assist:${category}`,
+      };
+
+      return {
+        ...cleaned,
+        workshopAssistants,
+        pokemonById,
+      };
+    }),
+
+  feedPokemon: (pokemonUid, dishItemId) =>
+    set((state) => {
+      const poke = state.pokemonById[pokemonUid];
+      if (!poke) return state;
+      const res = feedPokemonDish(poke, state.inventory, dishItemId, Date.now());
+      if (!res.fed) return state;
+      return {
+        pokemonById: { ...state.pokemonById, [pokemonUid]: res.pokemon },
+        inventory: res.inventory,
+      };
+    }),
+
+  setPokemonAutoEat: (pokemonUid, foodItemId, threshold) =>
+    set((state) => {
+      const poke = state.pokemonById[pokemonUid];
+      if (!poke) return state;
+      return {
+        pokemonById: {
+          ...state.pokemonById,
+          [pokemonUid]: {
+            ...poke,
+            autoEatFoodId: foodItemId,
+            autoEatThreshold: Math.min(0.8, Math.max(0.1, threshold)),
+          },
+        },
+      };
+    }),
+
+  equipHeldItem: (pokemonUid, itemId) =>
+    set((state) => {
+      const poke = state.pokemonById[pokemonUid];
+      if (!poke) return state;
+
+      const inventory = { ...state.inventory };
+
+      // 卸下原有携带物归还背包
+      if (poke.heldItemId) {
+        inventory[poke.heldItemId] = (inventory[poke.heldItemId] ?? 0) + 1;
+      }
+
+      if (itemId === null) {
+        return {
+          inventory,
+          pokemonById: {
+            ...state.pokemonById,
+            [pokemonUid]: { ...poke, heldItemId: null },
+          },
+        };
+      }
+
+      const itemDef = ITEMS_REGISTRY[itemId];
+      if (!itemDef || itemDef.category !== 'held_item' || (inventory[itemId] ?? 0) <= 0) {
+        return state;
+      }
+
+      const nextCount = (inventory[itemId] ?? 0) - 1;
+      if (nextCount <= 0) {
+        delete inventory[itemId];
+      } else {
+        inventory[itemId] = nextCount;
+      }
+
+      return {
+        inventory,
+        pokemonById: {
+          ...state.pokemonById,
+          [pokemonUid]: { ...poke, heldItemId: itemId },
+        },
+      };
+    }),
+
+  evolvePokemon: (pokemonUid) =>
+    set((state) => {
+      const poke = state.pokemonById[pokemonUid];
+      if (!poke) return state;
+      const oldSpecies = SPECIES_REGISTRY[poke.speciesId];
+      const res = evolvePokemonInstance(poke);
+      if (!res) return state;
+
+      const newSpecies = SPECIES_REGISTRY[res.evolved.speciesId];
+      const discovered = state.discoveredSpeciesIds.includes(res.evolved.speciesId)
+        ? state.discoveredSpeciesIds
+        : [...state.discoveredSpeciesIds, res.evolved.speciesId];
+
+      const traitText = res.awakenedTrait
+        ? `并觉醒了新先天特性【${INNATE_TRAITS_REGISTRY[res.awakenedTrait.traitId]?.name ?? res.awakenedTrait.traitId}（${TIER_LABELS[res.awakenedTrait.tier]}）】`
+        : '';
+
+      const now = Date.now();
+      return {
+        pokemonById: { ...state.pokemonById, [pokemonUid]: res.evolved },
+        discoveredSpeciesIds: discovered,
+        activityLogs: [
+          {
+            id: `evo-${now}-${pokemonUid}`,
+            timestampMs: now,
+            kind: 'evolution' as const,
+            message: `恭喜！${oldSpecies?.name ?? poke.speciesId} 进化成了 ${newSpecies?.name ?? res.evolved.speciesId} ${traitText}！`,
+          },
+          ...state.activityLogs,
+        ].slice(0, 30),
+      };
+    }),
+
+  moveToParty: (pokemonUid) =>
+    set((state) => {
+      if (state.partyUids.includes(pokemonUid) || !state.pokemonById[pokemonUid]) {
+        return state;
+      }
+      const maxParty = getMaxPartyCapacity(state.buildings);
+      if (state.partyUids.length >= maxParty) return state;
+      return {
+        partyUids: [...state.partyUids, pokemonUid],
+      };
+    }),
+
+  moveToWarehouse: (pokemonUid) =>
+    set((state) => {
+      // 主队至少保留 1 只宝可梦，防止空队死锁
+      if (!state.partyUids.includes(pokemonUid) || state.partyUids.length <= 1) {
+        return state;
+      }
+      const cleaned = detachPokemonFromAllJobs(state, pokemonUid);
+      return {
+        ...cleaned,
+        partyUids: state.partyUids.filter((u) => u !== pokemonUid),
+      };
+    }),
+
+  releasePokemon: (pokemonUid) =>
+    set((state) => {
+      const poke = state.pokemonById[pokemonUid];
+      // 仅允许放生在仓库中的个体，且玩家总持有宝可梦至少保留 1 只
+      if (
+        !poke ||
+        state.partyUids.includes(pokemonUid) ||
+        Object.keys(state.pokemonById).length <= 1
+      ) {
+        return state;
+      }
+
+      const inventory = { ...state.inventory };
+      if (poke.heldItemId) {
+        inventory[poke.heldItemId] = (inventory[poke.heldItemId] ?? 0) + 1;
+      }
+
+      const gainedPts = calculateReleaseEcologyPoints(poke);
+      const pokemonById = { ...state.pokemonById };
+      delete pokemonById[pokemonUid];
+
+      const spName = SPECIES_REGISTRY[poke.speciesId]?.name ?? poke.speciesId;
+      const now = Date.now();
+
+      return {
+        pokemonById,
+        inventory,
+        ecologyPoints: state.ecologyPoints + gainedPts,
+        activityLogs: [
+          {
+            id: `rel-${now}-${pokemonUid}`,
+            timestampMs: now,
+            kind: 'system' as const,
+            message: `将 Lv.${poke.level} ${spName} 放归自然保护区，获得 +${gainedPts} 生态研究点数。`,
+          },
+          ...state.activityLogs,
+        ].slice(0, 30),
+      };
+    }),
+
+  redeemEcologyItem: (itemId) =>
+    set((state) => {
+      const item = ITEMS_REGISTRY[itemId];
+      const cost = item?.ecologyExchangeCost;
+      if (!item || !cost || state.ecologyPoints < cost) return state;
+
+      return {
+        ecologyPoints: state.ecologyPoints - cost,
+        inventory: {
+          ...state.inventory,
+          [itemId]: (state.inventory[itemId] ?? 0) + 1,
+        },
+      };
+    }),
 }));

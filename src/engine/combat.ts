@@ -1,5 +1,8 @@
+import { ITEMS_REGISTRY } from '@/data/items';
+import { SPECIES_REGISTRY } from '@/data/species';
 import { getBestTypeAdvantage } from '@/data/typeChart';
-import type { PokemonType } from '@/types';
+import type { AutoCatchPolicy, PokemonInstance, PokemonType, QualityTier } from '@/types';
+import { compareQualityTier, rollNewInnateTrait } from './xp';
 
 export interface CombatantSpec {
   level: number;
@@ -8,7 +11,7 @@ export interface CombatantSpec {
 
 /**
  * 计算探险小队（1~3只宝可梦）面对目标野生宝可梦的综合有效战力。
- * 核心设计原则：能否击败野生宝可梦**只由等级和属性克制决定**（确定性判定，无乱数翻车）。
+ * 核心设计原则（AGENTS.md 2.5）：能否击败野生宝可梦**严格只由等级和属性克制决定**（确定性判定，无随机数）。
  */
 export function calculateSquadCombatPower(
   squad: readonly CombatantSpec[],
@@ -46,4 +49,74 @@ export function calculateCatchProbability(
   const powerBonus = squadPower >= wildLevel * 1.5 ? 1.15 : 1.0;
   const raw = baseCatchRate * pokeballMultiplier * powerBonus;
   return Math.min(1, Math.max(0.05, Number(raw.toFixed(4))));
+}
+
+/**
+ * 生成一只野生宝可梦个体实例（随机抽取 1 个物种先天特性与品级）
+ */
+export function createWildPokemonInstance(
+  speciesId: string,
+  level: number,
+  uid: string,
+  rng: () => number = Math.random,
+): PokemonInstance | null {
+  const species = SPECIES_REGISTRY[speciesId];
+  if (!species) return null;
+
+  const firstTrait = rollNewInnateTrait(speciesId, [], rng);
+
+  return {
+    uid,
+    speciesId,
+    level,
+    exp: 0,
+    currentSatiety: species.baseMaxSatiety,
+    maxSatiety: species.baseMaxSatiety,
+    innateTraits: firstTrait ? [firstTrait] : [],
+    heldItemId: null,
+    autoEatFoodId: 'berry_stew',
+    autoEatThreshold: 0.3,
+    activeBuffs: [],
+    assignedSlotId: null,
+  };
+}
+
+/**
+ * 根据玩家配置的自动投球策略判定本次击败后是否投球尝试收服
+ */
+export function shouldAttemptAutoCatch(params: {
+  policy: AutoCatchPolicy;
+  wildSpeciesId: string;
+  wildPrimaryTraitTier: QualityTier;
+  discoveredSpeciesIds: readonly string[];
+  inventory: Readonly<Record<string, number>>;
+  currentOwnedCount: number;
+  maxTotalCapacity: number;
+}): boolean {
+  const {
+    policy,
+    wildSpeciesId,
+    wildPrimaryTraitTier,
+    discoveredSpeciesIds,
+    inventory,
+    currentOwnedCount,
+    maxTotalCapacity,
+  } = params;
+
+  if (!policy.enabled || !policy.pokeballItemId) return false;
+  if (currentOwnedCount >= maxTotalCapacity) return false;
+
+  const ballDef = ITEMS_REGISTRY[policy.pokeballItemId];
+  if (!ballDef || ballDef.category !== 'pokeball' || !ballDef.pokeball) return false;
+  if ((inventory[policy.pokeballItemId] ?? 0) <= 0) return false;
+
+  if (policy.onlyUncaughtSpecies && discoveredSpeciesIds.includes(wildSpeciesId)) {
+    return false;
+  }
+
+  if (compareQualityTier(wildPrimaryTraitTier, policy.minInnateTraitTier) < 0) {
+    return false;
+  }
+
+  return true;
 }

@@ -1,48 +1,62 @@
-import type { QualityTier, WorkCategory } from './pokemon';
+import type {
+  FieldWorkCategory,
+  QualityTier,
+  WorkCategory,
+  WorkshopCategory,
+} from './pokemon';
 
-/** 玩家农场主自身技能状态（决定配方、区域、建筑与队伍加成） */
+/** 玩家农场主自身技能状态（决定配方、区域、建筑与全局效率加成） */
 export interface PlayerSkillState {
   category: WorkCategory;
   level: number;
   exp: number;
 }
 
+/** 掉落表条目 */
+export interface DropTableEntry {
+  readonly itemId: string;
+  readonly minQty: number;
+  readonly maxQty: number;
+  readonly chance: number; // 0~1
+}
+
 /** 生产类工作任务节点（采集/伐木/采矿/钓鱼/种植作物） */
 export interface GatheringTaskDefinition {
-  id: string;
-  name: string;
-  category: Exclude<WorkCategory, 'exploration' | 'cooking' | 'crafting' | 'construction'>;
-  requiredPlayerLevel: number;
-  baseDurationMs: number;
-  satietyCostPerAction: number;
-  pokemonExpReward: number;
-  playerExpReward: number;
-  drops: readonly {
-    itemId: string;
-    minQty: number;
-    maxQty: number;
-    chance: number; // 0~1
-  }[];
+  readonly id: string;
+  readonly name: string;
+  readonly icon: string;
+  readonly description: string;
+  readonly category: FieldWorkCategory;
+  readonly requiredPlayerLevel: number;
+  readonly baseDurationMs: number;
+  readonly satietyCostPerAction: number;
+  readonly pokemonExpReward: number;
+  readonly playerExpReward: number;
+  readonly drops: readonly DropTableEntry[];
 }
 
 /** 探险区域野生宝可梦遭遇配置 */
 export interface WildEncounterEntry {
-  speciesId: string;
-  minLevel: number;
-  maxLevel: number;
-  weight: number;
-  baseCatchRate: number; // 0~1 基础捕获率
+  readonly speciesId: string;
+  readonly minLevel: number;
+  readonly maxLevel: number;
+  readonly weight: number;
+  readonly baseCatchRate: number; // 0~1 基础捕获率
 }
 
 /** 探险区域定义 */
 export interface ExplorationZoneDefinition {
-  id: string;
-  name: string;
-  description: string;
-  requiredPlayerLevel: number;
-  cycleDurationMs: number;
-  satietyCostPerCycle: number;
-  encounters: readonly WildEncounterEntry[];
+  readonly id: string;
+  readonly name: string;
+  readonly icon: string;
+  readonly description: string;
+  readonly requiredPlayerLevel: number;
+  readonly cycleDurationMs: number;
+  readonly satietyCostPerCycle: number;
+  readonly pokemonExpReward: number;
+  readonly playerExpReward: number;
+  readonly bonusDrops: readonly DropTableEntry[];
+  readonly encounters: readonly WildEncounterEntry[];
 }
 
 /** 探险自动投球策略 */
@@ -53,22 +67,41 @@ export interface AutoCatchPolicy {
   minInnateTraitTier: QualityTier;
 }
 
-/** 运行时活跃工作槽位（单个宝可梦驻守的生产任务） */
+/** 运行时活跃野外工作槽位（单个宝可梦驻守的生产任务，包含普通岗位或农田地块） */
 export interface ActiveWorkSlot {
   slotId: string;
-  category: WorkCategory;
+  category: FieldWorkCategory;
   taskId: string;
   assignedPokemonUid: string;
+  /** 若为农田种植，对应地块索引 0..maxFarmPlots-1 */
+  plotIndex?: number;
   progressMs: number;
-  pausedReason?: 'starving' | 'missing_inputs' | 'warehouse_full';
+  pausedReason?: 'starving';
 }
 
-/** 运行时活跃探险小队（1~3只队伍宝可梦组队） */
+/** 运行时活跃探险小队（1~3只主队宝可梦组队） */
 export interface ActiveExpeditionState {
   slotId: string;
   zoneId: string;
-  squadPokemonUids: string[]; // 1 ~ 3 只来自主队的宝可梦
+  squadPokemonUids: string[];
   progressMs: number;
-  autoCatchPolicy: AutoCatchPolicy;
   pausedReason?: 'starving';
+}
+
+/** 玩家工坊与基建当前排队任务（加工 / 烹饪 / 建造，由玩家直接推进，可受驻场宝可梦加速） */
+export interface ActiveWorkshopTask {
+  category: WorkshopCategory;
+  /** 加工/烹饪时为 recipeId，建造时为 buildingId */
+  targetId: string;
+  progressMs: number;
+  /** 剩余制作次数（null 表示无限循环直至材料耗尽；建造固定为 1） */
+  remainingCount: number | null;
+}
+
+/** 近期农场动态日志条目 */
+export interface ActivityLogEntry {
+  id: string;
+  timestampMs: number;
+  kind: 'capture' | 'evolution' | 'battle' | 'craft' | 'levelup' | 'system';
+  message: string;
 }
