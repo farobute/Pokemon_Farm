@@ -15,6 +15,8 @@ export const ALL_WORK_CATEGORIES: readonly WorkCategory[] = [
   'woodcutting',
   'mining',
   'fishing',
+  'psychic',
+  'scavenging',
   'exploration',
   'cooking',
   'crafting',
@@ -69,6 +71,7 @@ export function createInitialGameState(nowMs = Date.now()): GameSaveState {
       { plotIndex: 0, cropTaskId: null, progressMs: 0, readyToHarvest: false },
     ],
     farmSupervisorUid: null,
+    psychicSchools: {},
     buildings: {},
     activeWorkSlots: {},
     activeExpeditions: {},
@@ -200,6 +203,10 @@ export function migrateSaveData(raw: unknown, nowMs = Date.now()): GameSaveState
         : {},
     farmPlots: migratedFarmPlots,
     farmSupervisorUid: migratedSupervisorUid,
+    psychicSchools:
+      obj.psychicSchools && typeof obj.psychicSchools === 'object'
+        ? (obj.psychicSchools as GameSaveState['psychicSchools'])
+        : {},
     buildings: migratedBuildings,
     activeWorkSlots: migratedWorkSlots,
     activeExpeditions:
@@ -243,6 +250,7 @@ export function extractPureSaveState(state: GameSaveState): GameSaveState {
     masteryById: state.masteryById,
     farmPlots: state.farmPlots,
     farmSupervisorUid: state.farmSupervisorUid,
+    psychicSchools: state.psychicSchools,
     buildings: state.buildings,
     activeWorkSlots: state.activeWorkSlots,
     activeExpeditions: state.activeExpeditions,

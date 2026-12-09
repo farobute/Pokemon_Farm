@@ -73,7 +73,7 @@ export interface AutoCatchPolicy {
   minInnateTraitTier: QualityTier;
 }
 
-/** 运行时活跃野外工作槽位（单个宝可梦驻守的采集/伐木/采矿/钓鱼任务） */
+/** 运行时活跃野外工作槽位（单个宝可梦驻守的采集/伐木/采矿/钓鱼/超能力/拾荒任务） */
 export interface ActiveWorkSlot {
   slotId: string;
   category: FieldWorkCategory;
@@ -81,7 +81,64 @@ export interface ActiveWorkSlot {
   assignedPokemonUid: string;
   plotIndex?: number;
   progressMs: number;
+  /** 拾荒失败触发的短暂惊扰冷却剩余毫秒数 */
+  stunRemainingMs?: number;
   pausedReason?: 'starving';
+}
+
+/** 超能力流派词条增益类型 */
+export type PsychicModifierType =
+  | 'global_speed_pct'
+  | 'global_double_drop_pct'
+  | 'exploration_power_pct'
+  | 'mastery_exp_pct'
+  | 'catch_rate_pct';
+
+/** 超能力流派静态定义（参考 Melvor 占星） */
+export interface PsychicSchoolDefinition {
+  readonly id: string;
+  readonly name: string;
+  readonly icon: string;
+  readonly description: string;
+  readonly requiredPlayerLevel: number;
+  readonly baseDurationMs: number;
+  readonly satietyCostPerAction: number;
+  readonly pokemonExpReward: number;
+  readonly playerExpReward: number;
+  readonly shardItemId: string;
+  readonly shardQtyRange: readonly [number, number];
+  readonly modifierSlots: readonly {
+    readonly slotIndex: number;
+    readonly type: PsychicModifierType;
+    readonly label: string;
+    readonly valuePerRank: number; // 每档数值（共 1~5 档）
+    readonly rerollShardCost: number;
+    readonly upgradeShardCost: number;
+  }[];
+}
+
+/** 运行时超能力流派词条档位状态 */
+export interface PsychicSchoolState {
+  schoolId: string;
+  /** 每个词条槽位当前已解锁/洗练的档位（0 表示未解锁，1~5 表示已激活档位） */
+  slotRanks: number[];
+}
+
+/** 拾荒聚落静态定义（参考 Melvor 偷窃） */
+export interface ScavengingSiteDefinition {
+  readonly id: string;
+  readonly name: string;
+  readonly icon: string;
+  readonly description: string;
+  readonly requiredPlayerLevel: number;
+  readonly baseDurationMs: number;
+  readonly baseSuccessRate: number; // 0~1 基础成功率
+  readonly stunDurationMs: number;  // 失败惊扰冷却毫秒数
+  readonly satietyCostPerAction: number;
+  readonly pokemonExpReward: number;
+  readonly playerExpReward: number;
+  readonly drops: readonly DropTableEntry[];
+  readonly uniqueLoot: readonly DropTableEntry[]; // 极低概率独有神物
 }
 
 /** 被动农田梯田地块运行时状态（长周期生长 + 可选单园艺主管自动收获续种） */

@@ -28,7 +28,9 @@ export type FieldWorkCategory =
   | 'foraging'     // 采集
   | 'woodcutting'  // 伐木
   | 'mining'       // 采矿
-  | 'fishing';     // 钓鱼
+  | 'fishing'      // 钓鱼
+  | 'psychic'      // 超能力共鸣（类占星）
+  | 'scavenging';  // 拾荒寻宝（类偷窃）
 
 /** 工坊与基建类工作（玩家直接排队列执行，可驻派对应属性宝可梦协助加速） */
 export type WorkshopCategory =
@@ -36,7 +38,7 @@ export type WorkshopCategory =
   | 'crafting'     // 加工
   | 'construction';// 建造
 
-/** 全部9项工作与农场主技能大类 */
+/** 全部工作与农场主技能大类 */
 export type WorkCategory = FieldWorkCategory | 'exploration' | WorkshopCategory;
 
 /** 特性效果修正类型 */

@@ -10,6 +10,7 @@ import {
   calculateSquadCombatPower,
   canDefeatWildPokemon,
   collectPokemonTraitModifiers,
+  getGlobalBonusSummary,
   getGlobalBuildingSpeedBonusPct,
   QUALITY_TIER_ORDER,
   type CombatantSpec,
@@ -31,7 +32,14 @@ export function ExplorationPanel() {
   const inventory = useGameStore((s) => s.inventory);
   const buildings = useGameStore((s) => s.buildings);
   const discoveredSpeciesIds = useGameStore((s) => s.discoveredSpeciesIds);
+  const collectedSpecialIds = useGameStore((s) => s.collectedSpecialIds);
+  const psychicSchools = useGameStore((s) => s.psychicSchools);
   const activeExp = useGameStore((s) => s.activeExpeditions['main']);
+
+  const expGlobal = getGlobalBonusSummary(
+    { partyUids, pokemonById, collectedSpecialIds, psychicSchools },
+    'exploration',
+  );
   const autoCatchPolicy = useGameStore((s) => s.autoCatchPolicy);
 
   const startExpedition = useGameStore((s) => s.startExpedition);
@@ -391,18 +399,21 @@ export function ExplorationPanel() {
               const sp = SPECIES_REGISTRY[enc.speciesId];
               if (!sp) return null;
 
-              const squadPower = calculateSquadCombatPower(previewCombatSpecs, {
-                level: enc.maxLevel,
-                types: sp.types,
-              });
-              const beatsMax = canDefeatWildPokemon(previewCombatSpecs, {
-                level: enc.maxLevel,
-                types: sp.types,
-              });
-              const beatsMin = canDefeatWildPokemon(previewCombatSpecs, {
-                level: enc.minLevel,
-                types: sp.types,
-              });
+              const squadPower = calculateSquadCombatPower(
+                previewCombatSpecs,
+                { level: enc.maxLevel, types: sp.types },
+                expGlobal.explorationPowerBonusPct,
+              );
+              const beatsMax = canDefeatWildPokemon(
+                previewCombatSpecs,
+                { level: enc.maxLevel, types: sp.types },
+                expGlobal.explorationPowerBonusPct,
+              );
+              const beatsMin = canDefeatWildPokemon(
+                previewCombatSpecs,
+                { level: enc.minLevel, types: sp.types },
+                expGlobal.explorationPowerBonusPct,
+              );
 
               const ballMult = selectedBallDef?.pokeball?.catchPowerMultiplier ?? 1;
               const estCatchPct = Math.round(
@@ -411,6 +422,7 @@ export function ExplorationPanel() {
                   ballMult,
                   squadPower,
                   enc.minLevel,
+                  expGlobal.catchRateBonusPct,
                 ) * 100,
               );
               const discovered = discoveredSpeciesIds.includes(sp.id);

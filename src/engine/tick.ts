@@ -1,7 +1,9 @@
 import { SPECIAL_COLLECTIONS_REGISTRY } from '@/data/auras';
 import { BUILDINGS_REGISTRY } from '@/data/buildings';
 import { ITEMS_REGISTRY } from '@/data/items';
+import { PSYCHIC_SCHOOLS_REGISTRY } from '@/data/psychic';
 import { RECIPES_REGISTRY } from '@/data/recipes';
+import { SCAVENGING_SITES_REGISTRY } from '@/data/scavenging';
 import { SPECIES_REGISTRY } from '@/data/species';
 import { GATHERING_TASKS_REGISTRY } from '@/data/tasks';
 import { EXPLORATION_ZONES_REGISTRY } from '@/data/zones';
@@ -29,6 +31,7 @@ import {
   calculateMasteryExpGain,
   getMasteryEntry,
 } from './mastery';
+import { calculateScavengingStats } from './scavenging';
 import {
   calculateCatchProbability,
   calculateSquadCombatPower,
@@ -174,18 +177,32 @@ export function advanceGameTick(
     });
   };
 
-  // ================= 1. 野外生产工作槽位推进 =================
+  // ================= 1. 野外生产 / 超能力 / 拾荒工作槽位推进 =================
   for (const slotId of Object.keys(activeWorkSlots)) {
     const slot = activeWorkSlots[slotId];
     if (!slot) continue;
 
-    const task = GATHERING_TASKS_REGISTRY[slot.taskId];
     const worker = pokemonById[slot.assignedPokemonUid];
-
-    if (!task || !worker || !state.partyUids.includes(worker.uid)) {
+    if (!worker || !state.partyUids.includes(worker.uid)) {
       delete activeWorkSlots[slotId];
       continue;
     }
+
+    const gatherTask =
+      slot.category !== 'psychic' && slot.category !== 'scavenging'
+        ? GATHERING_TASKS_REGISTRY[slot.taskId]
+        : undefined;
+    const psychicSchool =
+      slot.category === 'psychic' ? PSYCHIC_SCHOOLS_REGISTRY[slot.taskId] : undefined;
+    const scavSite =
+      slot.category === 'scavenging' ? SCAVENGING_SITES_REGISTRY[slot.taskId] : undefined;
+
+    if (!gatherTask && !psychicSchool && !scavSite) {
+      delete activeWorkSlots[slotId];
+      continue;
+    }
+
+    const taskMeta = (gatherTask ?? psychicSchool ?? scavSite)!;
 
     let currentWorker = worker;
     if (currentWorker.currentSatiety <= 0) {
@@ -199,12 +216,28 @@ export function advanceGameTick(
       activeWorkSlots[slotId] = {
         ...slot,
         progressMs: 0,
+        stunRemainingMs: undefined,
         pausedReason: 'starving',
       };
       continue;
     }
 
-    let progressMs = slot.progressMs + deltaMs;
+    let stunRemainingMs = slot.stunRemainingMs ?? 0;
+    let effectiveDelta = deltaMs;
+    if (stunRemainingMs > 0) {
+      if (effectiveDelta <= stunRemainingMs) {
+        activeWorkSlots[slotId] = {
+          ...slot,
+          stunRemainingMs: stunRemainingMs - effectiveDelta,
+          pausedReason: undefined,
+        };
+        continue;
+      }
+      effectiveDelta -= stunRemainingMs;
+      stunRemainingMs = 0;
+    }
+
+    let progressMs = slot.progressMs + effectiveDelta;
     let pausedReason: 'starving' | undefined = undefined;
     let safetySteps = 0;
 
@@ -216,67 +249,124 @@ export function advanceGameTick(
           partyUids: state.partyUids,
           pokemonById,
           collectedSpecialIds: Array.from(collectedSpecialSet),
+          psychicSchools: state.psychicSchools,
         },
         slot.category,
       );
-      const stats = calculatePokemonWorkStats(
-        currentWorker,
-        slot.category,
-        task.baseDurationMs,
-        task.satietyCostPerAction,
-        nowMs,
-        skillState.level,
-        buildings,
-        masteryEntry.level,
-        gBonuses,
-      );
+
+      const stats = scavSite
+        ? calculateScavengingStats(
+            scavSite,
+            currentWorker,
+            nowMs,
+            skillState.level,
+            masteryEntry.level,
+            buildings,
+            gBonuses,
+          )
+        : calculatePokemonWorkStats(
+            currentWorker,
+            slot.category,
+            taskMeta.baseDurationMs,
+            taskMeta.satietyCostPerAction,
+            nowMs,
+            skillState.level,
+            buildings,
+            masteryEntry.level,
+            gBonuses,
+          );
 
       if (progressMs < stats.effectiveDurationMs) break;
       progressMs -= stats.effectiveDurationMs;
       safetySteps += 1;
 
-      // 掉落产物
-      rollDropTable(task.drops, stats.doubleDropChance, inventory, rng);
+      if (gatherTask) {
+        // 常规采集/伐木/采矿/钓鱼掉落
+        rollDropTable(gatherTask.drops, stats.doubleDropChance, inventory, rng);
 
-      // 工作奇遇免球获宠判定（满仓自动折算生态研究点数）
-      for (const enc of stats.workEncounters) {
-        if (rng() <= enc.chance && enc.speciesIds.length > 0) {
-          const pickedIdx = Math.min(
-            enc.speciesIds.length - 1,
-            Math.floor(rng() * enc.speciesIds.length),
-          );
-          const spId = enc.speciesIds[pickedIdx]!;
-          const spDef = SPECIES_REGISTRY[spId];
-          const maxTotalCap =
-            getMaxPartyCapacity(buildings) +
-            getMaxWarehouseCapacity(buildings, state.ecologyWarehouseExpansions);
-
-          if (Object.keys(pokemonById).length >= maxTotalCap) {
-            ecologyPoints += 12;
-            pushLog(
-              'capture',
-              `✨ 工作奇遇！${spDef?.name ?? spId} 前来亲近，因仓库已满转化为 +12 生态研究点数！`,
-            );
-          } else {
-            const wildLv = 1 + Math.floor(rng() * 3);
-            const uid = `enc-${nowMs}-${totalCapturedCount + 1}-${Math.floor(rng() * 100000)}`;
-            const newPoke = createWildPokemonInstance(spId, wildLv, uid, rng);
-            if (newPoke) {
-              pokemonById = { ...pokemonById, [newPoke.uid]: newPoke };
-              discoveredSet.add(spId);
-              totalCapturedCount += 1;
-              pushLog(
-                'capture',
-                `✨ 工作奇遇免球获宠！${spDef?.name ?? spId} (Lv.${wildLv}) 主动加入了你的农场！`,
+        // 工作奇遇免球获宠判定
+        if ('workEncounters' in stats) {
+          for (const enc of stats.workEncounters) {
+            if (rng() <= enc.chance && enc.speciesIds.length > 0) {
+              const pickedIdx = Math.min(
+                enc.speciesIds.length - 1,
+                Math.floor(rng() * enc.speciesIds.length),
               );
+              const spId = enc.speciesIds[pickedIdx]!;
+              const spDef = SPECIES_REGISTRY[spId];
+              const maxTotalCap =
+                getMaxPartyCapacity(buildings) +
+                getMaxWarehouseCapacity(buildings, state.ecologyWarehouseExpansions);
+
+              if (Object.keys(pokemonById).length >= maxTotalCap) {
+                ecologyPoints += 12;
+                pushLog(
+                  'capture',
+                  `✨ 工作奇遇！${spDef?.name ?? spId} 前来亲近，因仓库已满转化为 +12 生态研究点数！`,
+                );
+              } else {
+                const wildLv = 1 + Math.floor(rng() * 3);
+                const uid = `enc-${nowMs}-${totalCapturedCount + 1}-${Math.floor(rng() * 100000)}`;
+                const newPoke = createWildPokemonInstance(spId, wildLv, uid, rng);
+                if (newPoke) {
+                  pokemonById = { ...pokemonById, [newPoke.uid]: newPoke };
+                  discoveredSet.add(spId);
+                  totalCapturedCount += 1;
+                  pushLog(
+                    'capture',
+                    `✨ 工作奇遇免球获宠！${spDef?.name ?? spId} (Lv.${wildLv}) 主动加入了你的农场！`,
+                  );
+                }
+              }
             }
           }
         }
+      } else if (psychicSchool) {
+        // 超能力共鸣产出灵能碎片
+        const [minS, maxS] = psychicSchool.shardQtyRange;
+        const span = Math.max(0, maxS - minS);
+        let qty = minS + (span > 0 ? Math.floor(rng() * (span + 1)) : 0);
+        if (stats.doubleDropChance > 0 && rng() < stats.doubleDropChance) {
+          qty *= 2;
+        }
+        addItem(inventory, psychicSchool.shardItemId, qty);
+      } else if (scavSite && 'successRate' in stats) {
+        // 拾荒成功率判定：成功得物资与极低概率独有神物；失败无伤但触发惊扰冷却
+        if (rng() <= stats.successRate) {
+          rollDropTable(scavSite.drops, stats.doubleDropChance, inventory, rng);
+          for (const uEntry of scavSite.uniqueLoot) {
+            if (rng() <= uEntry.chance) {
+              addItem(inventory, uEntry.itemId, uEntry.minQty);
+              const uItem = ITEMS_REGISTRY[uEntry.itemId];
+              pushLog(
+                'capture',
+                `🗝️ 拾荒奇迹！在${scavSite.name}发掘到了独有神物【${uItem?.name ?? uEntry.itemId}】！`,
+              );
+            }
+          }
+        } else {
+          stunRemainingMs = scavSite.stunDurationMs;
+          // 失败仍扣减少量饱食度后进入短暂冷却
+          const failSat = deductSatietyWithAutoEat(
+            currentWorker,
+            inventory,
+            Math.max(0.5, Number((stats.effectiveSatietyCost * 0.5).toFixed(2))),
+            nowMs,
+          );
+          currentWorker = failSat.pokemon;
+          inventory = failSat.inventory;
+          if (failSat.isStarving) {
+            pausedReason = 'starving';
+            progressMs = 0;
+            stunRemainingMs = 0;
+          }
+          break;
+        }
       }
 
-      // 单条目专精经验与升级（受高效精通特性与藏品全局加成影响）
+      // 单条目专精经验与升级（受高效精通特性与藏品/超能力全局加成影响）
       const masteryGain = calculateMasteryExpGain(
-        task.baseDurationMs,
+        taskMeta.baseDurationMs,
         stats.masteryExpBonusPct,
       );
       const masteryRes = applyMasteryExpGain(masteryById, slot.taskId, masteryGain);
@@ -286,12 +376,12 @@ export function advanceGameTick(
       const pokeExpRes = applyExpGain(
         currentWorker.level,
         currentWorker.exp,
-        task.pokemonExpReward * stats.expMultiplier,
+        taskMeta.pokemonExpReward * stats.expMultiplier,
         MAX_POKEMON_LEVEL,
       );
       if (pokeExpRes.levelsGained > 0) {
         const spName = SPECIES_REGISTRY[currentWorker.speciesId]?.name ?? currentWorker.speciesId;
-        pushLog('levelup', `${spName} 在${task.name}中升到了 Lv.${pokeExpRes.level}！`);
+        pushLog('levelup', `${spName} 在${taskMeta.name}中升到了 Lv.${pokeExpRes.level}！`);
       }
       currentWorker = {
         ...currentWorker,
@@ -303,7 +393,7 @@ export function advanceGameTick(
       const playerExpRes = applyExpGain(
         skillState.level,
         skillState.exp,
-        task.playerExpReward,
+        taskMeta.playerExpReward,
         MAX_PLAYER_SKILL_LEVEL,
       );
       playerSkills[slot.category] = {
@@ -333,6 +423,7 @@ export function advanceGameTick(
     activeWorkSlots[slotId] = {
       ...slot,
       progressMs,
+      stunRemainingMs: stunRemainingMs > 0 ? stunRemainingMs : undefined,
       pausedReason,
     };
   }
@@ -363,6 +454,7 @@ export function advanceGameTick(
           partyUids: state.partyUids,
           pokemonById,
           collectedSpecialIds: Array.from(collectedSpecialSet),
+          psychicSchools: state.psychicSchools,
         },
         'farming',
       );
@@ -512,6 +604,7 @@ export function advanceGameTick(
           partyUids: state.partyUids,
           pokemonById,
           collectedSpecialIds: Array.from(collectedSpecialSet),
+          psychicSchools: state.psychicSchools,
         },
         'exploration',
       );
@@ -547,8 +640,16 @@ export function advanceGameTick(
           }
         }
         const wildSpec: CombatantSpec = { level: wildLevel, types: wildSpecies.types };
-        const squadPower = calculateSquadCombatPower(squadSpecs, wildSpec);
-        const defeated = canDefeatWildPokemon(squadSpecs, wildSpec);
+        const squadPower = calculateSquadCombatPower(
+          squadSpecs,
+          wildSpec,
+          expGlobal.explorationPowerBonusPct,
+        );
+        const defeated = canDefeatWildPokemon(
+          squadSpecs,
+          wildSpec,
+          expGlobal.explorationPowerBonusPct,
+        );
 
         if (defeated) {
           // 击败奖励掉落
@@ -743,6 +844,7 @@ export function advanceGameTick(
               partyUids: state.partyUids,
               pokemonById,
               collectedSpecialIds: Array.from(collectedSpecialSet),
+              psychicSchools: state.psychicSchools,
             },
             wCat,
           );

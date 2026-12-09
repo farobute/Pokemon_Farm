@@ -48,6 +48,8 @@ function makeStarterSave(): GameSaveState {
       woodcutting: { category: 'woodcutting', level: 1, exp: 0 },
       mining: { category: 'mining', level: 1, exp: 0 },
       fishing: { category: 'fishing', level: 1, exp: 0 },
+      psychic: { category: 'psychic', level: 1, exp: 0 },
+      scavenging: { category: 'scavenging', level: 1, exp: 0 },
       exploration: { category: 'exploration', level: 1, exp: 0 },
       cooking: { category: 'cooking', level: 1, exp: 0 },
       crafting: { category: 'crafting', level: 1, exp: 0 },
@@ -59,6 +61,7 @@ function makeStarterSave(): GameSaveState {
       { plotIndex: 0, cropTaskId: null, progressMs: 0, readyToHarvest: false },
     ],
     farmSupervisorUid: null,
+    psychicSchools: {},
     activeWorkSlots: {
       'work:p1': {
         slotId: 'work:p1',
@@ -356,5 +359,76 @@ describe('Core idle engine mechanics', () => {
 
     const ticked = advanceGameTick(fullSave, 4_000, 10_000, { rng: () => 0.05 });
     expect(ticked.ecologyPoints).toBe(12);
+  });
+
+  it('aggregates psychic school global bonuses and runs psychic shard resonance', () => {
+    const base = makeStarterSave();
+    const ralts: PokemonInstance = {
+      ...base.pokemonById['p1']!,
+      uid: 'r1',
+      speciesId: 'ralts',
+      assignedSlotId: 'work:r1',
+    };
+    const psychicSave: GameSaveState = {
+      ...base,
+      partyUids: ['r1'],
+      pokemonById: { r1: ralts },
+      psychicSchools: {
+        viridian_force: { schoolId: 'viridian_force', slotRanks: [3, 2, 1] },
+        aura_force: { schoolId: 'aura_force', slotRanks: [4, 0, 0] },
+      },
+      activeWorkSlots: {
+        'work:r1': {
+          slotId: 'work:r1',
+          category: 'psychic',
+          taskId: 'viridian_force',
+          assignedPokemonUid: 'r1',
+          progressMs: 0,
+        },
+      },
+    };
+
+    const gBonus = getGlobalBonusSummary(psychicSave, 'exploration');
+    expect(gBonus.speedBonusPct).toBe(9); // 3 * 3%
+    expect(gBonus.masteryExpBonusPct).toBe(10); // 2 * 5%
+    expect(gBonus.catchRateBonusPct).toBe(4); // 1 * 4%
+    expect(gBonus.explorationPowerBonusPct).toBe(20); // 4 * 5%
+
+    const ticked = advanceGameTick(psychicSave, 5_000, 10_000, { rng: () => 0.5 });
+    expect(ticked.inventory['viridian_shard']).toBeGreaterThan(0);
+  });
+
+  it('handles scavenging success loot and failure stun cooldown without HP penalty', () => {
+    const base = makeStarterSave();
+    const zigzagoon: PokemonInstance = {
+      ...base.pokemonById['p1']!,
+      uid: 'z1',
+      speciesId: 'zigzagoon',
+      assignedSlotId: 'work:z1',
+    };
+    const scavSave: GameSaveState = {
+      ...base,
+      partyUids: ['z1'],
+      pokemonById: { z1: zigzagoon },
+      inventory: { berry_stew: 5 },
+      activeWorkSlots: {
+        'work:z1': {
+          slotId: 'work:z1',
+          category: 'scavenging',
+          taskId: 'abandoned_camp',
+          assignedPokemonUid: 'z1',
+          progressMs: 0,
+        },
+      },
+    };
+
+    // High roll (0.99 > successRate) triggers stun cooldown
+    const failedTick = advanceGameTick(scavSave, 4_000, 10_000, { rng: () => 0.99 });
+    expect(failedTick.activeWorkSlots['work:z1']!.stunRemainingMs).toBeGreaterThan(0);
+
+    // Low roll (0.01 <= successRate) succeeds and collects loot
+    const successTick = advanceGameTick(scavSave, 4_000, 10_000, { rng: () => 0.01 });
+    expect(successTick.activeWorkSlots['work:z1']!.stunRemainingMs).toBeUndefined();
+    expect(successTick.inventory['soft_wood']).toBeGreaterThan(0);
   });
 });

@@ -4,6 +4,8 @@ export * from './auras';
 export * from './species';
 export * from './items';
 export * from './tasks';
+export * from './psychic';
+export * from './scavenging';
 export * from './recipes';
 export * from './zones';
 export * from './buildings';

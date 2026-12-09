@@ -80,6 +80,8 @@ export function WarehousePanel() {
     'woodcutting',
     'mining',
     'fishing',
+    'scavenging',
+    'psychic',
     'cooking',
     'crafting',
     'construction',

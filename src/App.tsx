@@ -8,6 +8,8 @@ import { WarehousePanel } from '@/components/party/WarehousePanel';
 import { ExplorationPanel } from '@/components/work/ExplorationPanel';
 import { FarmingPanel } from '@/components/work/FarmingPanel';
 import { GatheringPanel } from '@/components/work/GatheringPanel';
+import { PsychicPanel } from '@/components/work/PsychicPanel';
+import { ScavengingPanel } from '@/components/work/ScavengingPanel';
 import { ConstructionPanel } from '@/components/workshop/ConstructionPanel';
 import { WorkshopPanel } from '@/components/workshop/WorkshopPanel';
 import { DEFAULT_TICK_INTERVAL_MS } from '@/engine';
@@ -62,6 +64,10 @@ export function App() {
         return <InventoryPanel />;
       case 'farming':
         return <FarmingPanel />;
+      case 'psychic':
+        return <PsychicPanel />;
+      case 'scavenging':
+        return <ScavengingPanel />;
       case 'foraging':
       case 'woodcutting':
       case 'mining':

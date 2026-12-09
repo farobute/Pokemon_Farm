@@ -34,6 +34,30 @@ export const TEAM_AURAS_REGISTRY: Readonly<Record<string, TeamAuraDefinition>> =
     speedBonusPct: 18,
     doubleDropChance: 0.08,
   },
+  aura_resonance: {
+    id: 'aura_resonance',
+    name: '波导共鸣',
+    description: '全队超能力共鸣与无人区探险速度 +16%',
+    targetWorks: ['psychic', 'exploration'],
+    speedBonusPct: 16,
+    doubleDropChance: 0,
+  },
+  scavenger_instinct: {
+    id: 'scavenger_instinct',
+    name: '拾荒本能',
+    description: '全队拾荒寻宝与林地采集速度 +16%，拾荒双倍掉落 +8%',
+    targetWorks: ['scavenging', 'foraging'],
+    speedBonusPct: 16,
+    doubleDropChance: 0.08,
+  },
+  night_patrol: {
+    id: 'night_patrol',
+    name: '暗夜巡视',
+    description: '全队拾荒寻宝与道具加工速度 +15%',
+    targetWorks: ['scavenging', 'crafting'],
+    speedBonusPct: 15,
+    doubleDropChance: 0,
+  },
 };
 
 /** 无进化稀有生态与传说/幻之藏品宝可梦注册表（不占仓库，激活永久全局被动增益） */

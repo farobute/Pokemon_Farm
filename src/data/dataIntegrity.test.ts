@@ -5,7 +5,9 @@ import {
   GATHERING_TASKS_REGISTRY,
   INNATE_TRAITS_REGISTRY,
   ITEMS_REGISTRY,
+  PSYCHIC_SCHOOLS_REGISTRY,
   RECIPES_REGISTRY,
+  SCAVENGING_SITES_REGISTRY,
   SPECIAL_COLLECTIONS_REGISTRY,
   SPECIES_REGISTRY,
   TEAM_AURAS_REGISTRY,
@@ -74,6 +76,17 @@ describe('Static game data referential integrity & anti-deadlock guarantees', ()
         for (const stack of levelCosts) {
           expect(ITEMS_REGISTRY[stack.itemId]).toBeDefined();
         }
+      }
+    }
+
+    for (const school of Object.values(PSYCHIC_SCHOOLS_REGISTRY)) {
+      expect(ITEMS_REGISTRY[school.shardItemId]).toBeDefined();
+      expect(school.modifierSlots.length).toBe(3);
+    }
+
+    for (const site of Object.values(SCAVENGING_SITES_REGISTRY)) {
+      for (const drop of [...site.drops, ...site.uniqueLoot]) {
+        expect(ITEMS_REGISTRY[drop.itemId]).toBeDefined();
       }
     }
   });

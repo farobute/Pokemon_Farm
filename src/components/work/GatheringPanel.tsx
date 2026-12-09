@@ -11,7 +11,10 @@ import { useGameStore } from '@/store/useGameStore';
 import type { FieldWorkCategory } from '@/types';
 import { formatSeconds, WORK_CATEGORY_LABELS } from '@/utils/format';
 
-type NonFarmingFieldCategory = Exclude<FieldWorkCategory, 'farming'>;
+type NonFarmingFieldCategory = Exclude<
+  FieldWorkCategory,
+  'farming' | 'psychic' | 'scavenging'
+>;
 
 const SUBTITLES: Readonly<Record<NonFarmingFieldCategory, string>> = {
   foraging: '派遣草/虫/一般/妖精系伙伴搜索无人区林地，收集球果、树果与天然草药。',

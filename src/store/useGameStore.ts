@@ -5,7 +5,9 @@ import {
   GATHERING_TASKS_REGISTRY,
   INNATE_TRAITS_REGISTRY,
   ITEMS_REGISTRY,
+  PSYCHIC_SCHOOLS_REGISTRY,
   RECIPES_REGISTRY,
+  SCAVENGING_SITES_REGISTRY,
   SPECIES_REGISTRY,
 } from '@/data';
 import {
@@ -133,6 +135,10 @@ export interface GameStore extends GameSaveState {
   harvestAllReadyPlots: () => void;
   setFarmSupervisor: (pokemonUid: string | null) => void;
 
+  // 超能力共鸣词条洗练与升级
+  rerollPsychicSlot: (schoolId: string, slotIndex: number) => void;
+  upgradePsychicSlot: (schoolId: string, slotIndex: number) => void;
+
   // 无人区探险与自动投球
   startExpedition: (zoneId: string, squadPokemonUids: string[]) => void;
   stopExpedition: () => void;
@@ -227,13 +233,29 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   assignFieldTask: (pokemonUid, taskId) =>
     set((state) => {
-      const task = GATHERING_TASKS_REGISTRY[taskId];
+      const gatherTask = GATHERING_TASKS_REGISTRY[taskId];
+      const psychicSchool = PSYCHIC_SCHOOLS_REGISTRY[taskId];
+      const scavSite = SCAVENGING_SITES_REGISTRY[taskId];
+
+      const category = gatherTask
+        ? gatherTask.category
+        : psychicSchool
+          ? ('psychic' as const)
+          : scavSite
+            ? ('scavenging' as const)
+            : null;
+      const reqLevel =
+        gatherTask?.requiredPlayerLevel ??
+        psychicSchool?.requiredPlayerLevel ??
+        scavSite?.requiredPlayerLevel ??
+        1;
+
       const poke = state.pokemonById[pokemonUid];
-      if (!task || task.category === 'farming' || !poke || !state.partyUids.includes(pokemonUid)) {
+      if (!category || category === 'farming' || !poke || !state.partyUids.includes(pokemonUid)) {
         return state;
       }
-      if (!canPokemonPerformWork(poke, task.category)) return state;
-      if (state.playerSkills[task.category].level < task.requiredPlayerLevel) {
+      if (!canPokemonPerformWork(poke, category)) return state;
+      if (state.playerSkills[category].level < reqLevel) {
         return state;
       }
 
@@ -244,7 +266,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const slotId = `work:${pokemonUid}`;
       activeWorkSlots[slotId] = {
         slotId,
-        category: task.category,
+        category,
         taskId,
         assignedPokemonUid: pokemonUid,
         progressMs: 0,
@@ -395,6 +417,79 @@ export const useGameStore = create<GameStore>((set, get) => ({
         ...cleaned,
         pokemonById,
         farmSupervisorUid: pokemonUid,
+      };
+    }),
+
+  rerollPsychicSlot: (schoolId, slotIndex) =>
+    set((state) => {
+      const school = PSYCHIC_SCHOOLS_REGISTRY[schoolId];
+      const slotDef = school?.modifierSlots[slotIndex];
+      if (!school || !slotDef) return state;
+
+      const cost = slotDef.rerollShardCost;
+      const have = state.inventory[school.shardItemId] ?? 0;
+      if (have < cost) return state;
+
+      const inventory = { ...state.inventory };
+      if (have <= cost) {
+        delete inventory[school.shardItemId];
+      } else {
+        inventory[school.shardItemId] = have - cost;
+      }
+
+      const r = Math.random();
+      const rolledRank = r < 0.3 ? 1 : r < 0.6 ? 2 : r < 0.82 ? 3 : r < 0.94 ? 4 : 5;
+      const existing = state.psychicSchools[schoolId] ?? {
+        schoolId,
+        slotRanks: [0, 0, 0],
+      };
+      const nextRanks = [...existing.slotRanks];
+      while (nextRanks.length <= slotIndex) nextRanks.push(0);
+      nextRanks[slotIndex] = rolledRank;
+
+      return {
+        inventory,
+        psychicSchools: {
+          ...state.psychicSchools,
+          [schoolId]: { schoolId, slotRanks: nextRanks },
+        },
+      };
+    }),
+
+  upgradePsychicSlot: (schoolId, slotIndex) =>
+    set((state) => {
+      const school = PSYCHIC_SCHOOLS_REGISTRY[schoolId];
+      const slotDef = school?.modifierSlots[slotIndex];
+      if (!school || !slotDef) return state;
+
+      const existing = state.psychicSchools[schoolId] ?? {
+        schoolId,
+        slotRanks: [0, 0, 0],
+      };
+      const currentRank = existing.slotRanks[slotIndex] ?? 0;
+      if (currentRank >= 5) return state;
+
+      const cost = slotDef.upgradeShardCost;
+      const have = state.inventory[school.shardItemId] ?? 0;
+      if (have < cost) return state;
+
+      const inventory = { ...state.inventory };
+      if (have <= cost) {
+        delete inventory[school.shardItemId];
+      } else {
+        inventory[school.shardItemId] = have - cost;
+      }
+
+      const nextRanks = [...existing.slotRanks];
+      while (nextRanks.length <= slotIndex) nextRanks.push(0);
+      nextRanks[slotIndex] = currentRank + 1;
+
+      return {
+        inventory,
+        psychicSchools: {
+          ...state.psychicSchools,
+          [schoolId]: { schoolId, slotRanks: nextRanks },
+        },
       };
     }),
 

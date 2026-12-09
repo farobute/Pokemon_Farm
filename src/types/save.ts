@@ -9,9 +9,10 @@ import type {
   FarmPlotState,
   MasteryEntryState,
   PlayerSkillState,
+  PsychicSchoolState,
 } from './work';
 
-export const CURRENT_SAVE_VERSION = 5;
+export const CURRENT_SAVE_VERSION = 6;
 
 export interface GameSaveState {
   version: number;
@@ -40,6 +41,8 @@ export interface GameSaveState {
   farmPlots: FarmPlotState[];
   /** 农田唯一园艺主管宝可梦 UID（null 表示无主管，成熟后需手动收获） */
   farmSupervisorUid: string | null;
+  /** 超能力各流派全局增益词条洗练与强化状态 */
+  psychicSchools: Record<string, PsychicSchoolState>;
   /** 已建成的农场设施状态 */
   buildings: Record<string, BuildingState>;
   /** 当前并行运转的野外工作槽位 */

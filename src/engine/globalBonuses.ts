@@ -1,8 +1,10 @@
 import { SPECIAL_COLLECTIONS_REGISTRY, TEAM_AURAS_REGISTRY } from '@/data/auras';
+import { PSYCHIC_SCHOOLS_REGISTRY } from '@/data/psychic';
 import { SPECIES_REGISTRY } from '@/data/species';
 import type {
   GameSaveState,
   PokemonInstance,
+  PsychicSchoolState,
   TeamAuraDefinition,
   WorkCategory,
 } from '@/types';
@@ -18,6 +20,7 @@ export interface GlobalBonusSummary {
   catchRateBonusPct: number;
   masteryExpBonusPct: number;
   satietyCostReducePct: number;
+  explorationPowerBonusPct: number;
 }
 
 /**
@@ -53,7 +56,10 @@ export function getActivePartyTeamAuras(
  * 统一计算全局被动增益（主队一阶进化光环 + 图鉴特殊藏品馆永久被动）
  */
 export function getGlobalBonusSummary(
-  state: Pick<GameSaveState, 'partyUids' | 'pokemonById' | 'collectedSpecialIds'>,
+  state: Pick<
+    GameSaveState,
+    'partyUids' | 'pokemonById' | 'collectedSpecialIds'
+  > & { psychicSchools?: Readonly<Record<string, PsychicSchoolState>> },
   targetWork?: WorkCategory,
 ): GlobalBonusSummary {
   let speedBonusPct = 0;
@@ -61,6 +67,7 @@ export function getGlobalBonusSummary(
   let catchRateBonusPct = 0;
   let masteryExpBonusPct = 0;
   let satietyCostReducePct = 0;
+  let explorationPowerBonusPct = 0;
 
   // 1. 主队活跃全队光环
   const auras = getActivePartyTeamAuras(state.partyUids, state.pokemonById);
@@ -88,11 +95,42 @@ export function getGlobalBonusSummary(
     satietyCostReducePct += eff.satietyCostReducePct ?? 0;
   }
 
+  // 3. 超能力共鸣流派全局词条增益
+  if (state.psychicSchools) {
+    for (const schoolState of Object.values(state.psychicSchools)) {
+      const def = PSYCHIC_SCHOOLS_REGISTRY[schoolState.schoolId];
+      if (!def) continue;
+      for (const slotDef of def.modifierSlots) {
+        const rank = schoolState.slotRanks[slotDef.slotIndex] ?? 0;
+        if (rank <= 0) continue;
+        const val = slotDef.valuePerRank * rank;
+        switch (slotDef.type) {
+          case 'global_speed_pct':
+            speedBonusPct += val;
+            break;
+          case 'global_double_drop_pct':
+            doubleDropChance += val / 100;
+            break;
+          case 'exploration_power_pct':
+            explorationPowerBonusPct += val;
+            break;
+          case 'mastery_exp_pct':
+            masteryExpBonusPct += val;
+            break;
+          case 'catch_rate_pct':
+            catchRateBonusPct += val;
+            break;
+        }
+      }
+    }
+  }
+
   return {
     speedBonusPct: Number(speedBonusPct.toFixed(1)),
     doubleDropChance: Number(doubleDropChance.toFixed(4)),
     catchRateBonusPct,
     masteryExpBonusPct,
     satietyCostReducePct: Math.min(50, satietyCostReducePct),
+    explorationPowerBonusPct,
   };
 }

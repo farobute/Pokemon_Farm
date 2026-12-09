@@ -16,13 +16,15 @@ export interface CombatantSpec {
 export function calculateSquadCombatPower(
   squad: readonly CombatantSpec[],
   wildTarget: CombatantSpec,
+  explorationPowerBonusPct = 0,
 ): number {
   let totalPower = 0;
   for (const member of squad) {
     const typeMultiplier = getBestTypeAdvantage(member.types, wildTarget.types);
     totalPower += member.level * typeMultiplier;
   }
-  return Number(totalPower.toFixed(2));
+  const modified = totalPower * (1 + explorationPowerBonusPct / 100);
+  return Number(modified.toFixed(2));
 }
 
 /**
@@ -32,9 +34,13 @@ export function calculateSquadCombatPower(
 export function canDefeatWildPokemon(
   squad: readonly CombatantSpec[],
   wildTarget: CombatantSpec,
+  explorationPowerBonusPct = 0,
 ): boolean {
   if (squad.length === 0) return false;
-  return calculateSquadCombatPower(squad, wildTarget) >= wildTarget.level;
+  return (
+    calculateSquadCombatPower(squad, wildTarget, explorationPowerBonusPct) >=
+    wildTarget.level
+  );
 }
 
 /**

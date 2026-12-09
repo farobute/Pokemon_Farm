@@ -5,6 +5,8 @@ import {
   GATHERING_TASKS_REGISTRY,
   INNATE_TRAITS_REGISTRY,
   ITEMS_REGISTRY,
+  PSYCHIC_SCHOOLS_REGISTRY,
+  SCAVENGING_SITES_REGISTRY,
   SPECIES_REGISTRY,
   TEAM_AURAS_REGISTRY,
 } from '@/data';
@@ -59,7 +61,11 @@ function describeAssignment(
   }
 
   const slot = activeWorkSlots[slotId];
-  const task = slot ? GATHERING_TASKS_REGISTRY[slot.taskId] : undefined;
+  const task = slot
+    ? (GATHERING_TASKS_REGISTRY[slot.taskId] ??
+       PSYCHIC_SCHOOLS_REGISTRY[slot.taskId] ??
+       SCAVENGING_SITES_REGISTRY[slot.taskId])
+    : undefined;
   if (slot && task) {
     return {
       text: `${WORK_CATEGORY_LABELS[slot.category]}：${task.name}`,
