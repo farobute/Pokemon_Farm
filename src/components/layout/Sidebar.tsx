@@ -116,10 +116,16 @@ export function Sidebar({ onOpenSaveModal }: { onOpenSaveModal: () => void }) {
   const activeExpeditions = useGameStore((s) => s.activeExpeditions);
   const activeWorkshop = useGameStore((s) => s.activeWorkshop);
   const ecologyPoints = useGameStore((s) => s.ecologyPoints);
+  const ecologyWarehouseExpansions = useGameStore(
+    (s) => s.ecologyWarehouseExpansions,
+  );
   const saveNow = useGameStore((s) => s.saveNow);
 
   const maxParty = getMaxPartyCapacity(buildings);
-  const maxWarehouse = getMaxWarehouseCapacity(buildings);
+  const maxWarehouse = getMaxWarehouseCapacity(
+    buildings,
+    ecologyWarehouseExpansions,
+  );
   const totalOwned = Object.keys(pokemonById).length;
   const warehouseCount = Math.max(0, totalOwned - partyUids.length);
   const totalSpecies = Object.keys(SPECIES_REGISTRY).length;
@@ -246,16 +252,29 @@ export function TopActivityBar() {
   const activeWorkSlots = useGameStore((s) => s.activeWorkSlots);
   const activeExpeditions = useGameStore((s) => s.activeExpeditions);
   const activeWorkshop = useGameStore((s) => s.activeWorkshop);
+  const workshopAssistants = useGameStore((s) => s.workshopAssistants);
+  const pokemonById = useGameStore((s) => s.pokemonById);
   const setActiveTab = useGameStore((s) => s.setActiveTab);
 
+  const formatPokemonTag = (uid?: string): string => {
+    if (!uid) return '未知伙伴';
+    const poke = pokemonById[uid];
+    if (!poke) return '未知伙伴';
+    const sp = SPECIES_REGISTRY[poke.speciesId];
+    return `${sp?.emoji ?? '🐾'} ${sp?.name ?? poke.speciesId}`;
+  };
+
   const workList = Object.values(activeWorkSlots);
-  const hasExp = Boolean(activeExpeditions['main']);
+  const mainExp = activeExpeditions['main'];
+  const workshopAssistUid = activeWorkshop
+    ? workshopAssistants[activeWorkshop.category]
+    : undefined;
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/60 px-6 py-2.5 text-xs">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium text-slate-400">并行挂机线程：</span>
-        {workList.length === 0 && !hasExp && !activeWorkshop && (
+        {workList.length === 0 && !mainExp && !activeWorkshop && (
           <span className="text-slate-500">
             当前暂无运行中的任务（可在左侧选择野外生产、无人区探险或工坊开始挂机）
           </span>
@@ -273,12 +292,13 @@ export function TopActivityBar() {
           >
             <span className="h-1.5 w-1.5 rounded-full bg-current" />
             <span>
-              {WORK_CATEGORY_LABELS[slot.category]}
+              {WORK_CATEGORY_LABELS[slot.category]} ·{' '}
+              {formatPokemonTag(slot.assignedPokemonUid)}
               {slot.pausedReason === 'starving' ? ' (饥饿暂停)' : ''}
             </span>
           </button>
         ))}
-        {hasExp && (
+        {mainExp && (
           <button
             type="button"
             onClick={() => setActiveTab('exploration')}
@@ -286,8 +306,8 @@ export function TopActivityBar() {
           >
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400" />
             <span>
-              探险小队 ({activeExpeditions['main']?.squadPokemonUids.length}宠)
-              {activeExpeditions['main']?.pausedReason === 'starving' ? ' [饥饿]' : ''}
+              探险：{mainExp.squadPokemonUids.map(formatPokemonTag).join('、')}
+              {mainExp.pausedReason === 'starving' ? ' [饥饿]' : ''}
             </span>
           </button>
         )}
@@ -298,7 +318,12 @@ export function TopActivityBar() {
             className="flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-amber-300 hover:bg-amber-500/20"
           >
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
-            <span>工坊：{WORK_CATEGORY_LABELS[activeWorkshop.category]}</span>
+            <span>
+              工坊：{WORK_CATEGORY_LABELS[activeWorkshop.category]} ·{' '}
+              {workshopAssistUid && pokemonById[workshopAssistUid]
+                ? `协助：${formatPokemonTag(workshopAssistUid)}`
+                : '农场主独立'}
+            </span>
           </button>
         )}
       </div>

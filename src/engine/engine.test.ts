@@ -5,6 +5,8 @@ import {
   deductSatietyWithAutoEat,
   evolvePokemonInstance,
   feedPokemonDish,
+  getEcologyWarehouseExpansionCost,
+  getMaxWarehouseCapacity,
   simulateOfflineProgress,
 } from '@/engine';
 import { CURRENT_SAVE_VERSION, type GameSaveState, type PokemonInstance } from '@/types';
@@ -34,6 +36,7 @@ function makeStarterSave(): GameSaveState {
     totalCapturedCount: 0,
     inventory: { berry_stew: 2, poke_ball: 5, honey_mint_tea: 1 },
     ecologyPoints: 0,
+    ecologyWarehouseExpansions: 0,
     playerSkills: {
       farming: { category: 'farming', level: 1, exp: 0 },
       foraging: { category: 'foraging', level: 1, exp: 0 },
@@ -188,5 +191,17 @@ describe('Core idle engine mechanics', () => {
     expect(Object.keys(nextState.pokemonById).length).toBe(
       1 + report!.pokemonCaptured.length,
     );
+  });
+
+  it('scales warehouse capacity and cost across multiple ecology point expansions', () => {
+    expect(getEcologyWarehouseExpansionCost(0)).toBe(15);
+    expect(getEcologyWarehouseExpansionCost(1)).toBe(25);
+    expect(getEcologyWarehouseExpansionCost(3)).toBe(45);
+
+    expect(getMaxWarehouseCapacity({}, 0)).toBe(25);
+    expect(getMaxWarehouseCapacity({}, 2)).toBe(45);
+    expect(
+      getMaxWarehouseCapacity({ ecological_pasture: { buildingId: 'ecological_pasture', level: 1 } }, 2),
+    ).toBe(70);
   });
 });

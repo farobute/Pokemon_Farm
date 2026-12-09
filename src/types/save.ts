@@ -9,7 +9,7 @@ import type {
   PlayerSkillState,
 } from './work';
 
-export const CURRENT_SAVE_VERSION = 2;
+export const CURRENT_SAVE_VERSION = 3;
 
 export interface GameSaveState {
   version: number;
@@ -26,6 +26,8 @@ export interface GameSaveState {
   inventory: Record<string, number>;
   /** 放生多余宝可梦获取的生态研究点数 */
   ecologyPoints: number;
+  /** 使用生态研究点数扩充仓库的次数 */
+  ecologyWarehouseExpansions: number;
   /** 玩家农场主9项技能等级 */
   playerSkills: Record<WorkCategory, PlayerSkillState>;
   /** 已建成的农场设施状态 */

@@ -394,7 +394,8 @@ export function advanceGameTick(
           if (candidate) {
             const primaryTier = candidate.innateTraits[0]?.tier ?? 'common';
             const maxTotalCap =
-              getMaxPartyCapacity(buildings) + getMaxWarehouseCapacity(buildings);
+              getMaxPartyCapacity(buildings) +
+              getMaxWarehouseCapacity(buildings, state.ecologyWarehouseExpansions);
             const currentCount = Object.keys(pokemonById).length;
 
             if (

@@ -59,6 +59,7 @@ export function createInitialGameState(nowMs = Date.now()): GameSaveState {
       poke_ball: 5,
     },
     ecologyPoints: 0,
+    ecologyWarehouseExpansions: 0,
     playerSkills,
     buildings: {},
     activeWorkSlots: {},
@@ -128,6 +129,10 @@ export function migrateSaveData(raw: unknown, nowMs = Date.now()): GameSaveState
         : {},
     ecologyPoints:
       typeof obj.ecologyPoints === 'number' ? obj.ecologyPoints : 0,
+    ecologyWarehouseExpansions:
+      typeof obj.ecologyWarehouseExpansions === 'number'
+        ? Math.max(0, Math.floor(obj.ecologyWarehouseExpansions))
+        : 0,
     playerSkills: mergedSkills,
     buildings:
       obj.buildings && typeof obj.buildings === 'object'
@@ -172,6 +177,7 @@ export function extractPureSaveState(state: GameSaveState): GameSaveState {
     totalCapturedCount: state.totalCapturedCount,
     inventory: state.inventory,
     ecologyPoints: state.ecologyPoints,
+    ecologyWarehouseExpansions: state.ecologyWarehouseExpansions,
     playerSkills: state.playerSkills,
     buildings: state.buildings,
     activeWorkSlots: state.activeWorkSlots,

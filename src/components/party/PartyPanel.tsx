@@ -1,4 +1,5 @@
 import { Sparkles } from 'lucide-react';
+import { useState } from 'react';
 import {
   EXPLORATION_ZONES_REGISTRY,
   GATHERING_TASKS_REGISTRY,
@@ -70,6 +71,7 @@ export function PartyPanel() {
 
   const feedPokemon = useGameStore((s) => s.feedPokemon);
   const setPokemonAutoEat = useGameStore((s) => s.setPokemonAutoEat);
+  const setAllPartyAutoEat = useGameStore((s) => s.setAllPartyAutoEat);
   const equipHeldItem = useGameStore((s) => s.equipHeldItem);
   const evolvePokemon = useGameStore((s) => s.evolvePokemon);
   const unassignPokemon = useGameStore((s) => s.unassignPokemon);
@@ -85,13 +87,23 @@ export function PartyPanel() {
 
   const allDishDefs = Object.values(ITEMS_REGISTRY).filter((i) => i.category === 'dish');
 
+  const [bulkFoodId, setBulkFoodId] = useState<string>('berry_stew');
+  const [bulkThreshold, setBulkThreshold] = useState<number>(0.3);
+  const [bulkAppliedTip, setBulkAppliedTip] = useState(false);
+
   const ownedHeldItems = Object.entries(inventory)
     .filter(([id, qty]) => qty > 0 && ITEMS_REGISTRY[id]?.category === 'held_item')
     .map(([id, qty]) => ({ def: ITEMS_REGISTRY[id]!, qty }));
 
+  const handleApplyAllAutoEat = () => {
+    setAllPartyAutoEat(bulkFoodId || null, bulkThreshold);
+    setBulkAppliedTip(true);
+    window.setTimeout(() => setBulkAppliedTip(false), 1800);
+  };
+
   return (
     <div>
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/80 p-4">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/80 p-4">
         <div>
           <h2 className="text-lg font-bold text-slate-100">
             主队伙伴与养成 ({partyUids.length} / {maxParty})
@@ -117,6 +129,52 @@ export function PartyPanel() {
               扩建营帐解锁 6 宠上限
             </button>
           )}
+        </div>
+      </div>
+
+      {/* 统一自动进食控制栏 */}
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/25 bg-slate-900/75 px-4 py-3 text-xs">
+        <div>
+          <div className="text-sm font-bold text-slate-100">
+            🍽️ 统一自动进食设置
+          </div>
+          <div className="mt-0.5 text-slate-400">
+            一键为全部主队伙伴统一配置预设口粮与饱食度触发线（仍可在下方单宠卡片中微调）。
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={bulkFoodId}
+            onChange={(e) => setBulkFoodId(e.target.value)}
+            className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
+          >
+            <option value="">关闭全部自动进食</option>
+            {allDishDefs.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.icon} {d.name} (库存:{inventory[d.id] ?? 0})
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={String(bulkThreshold)}
+            onChange={(e) => setBulkThreshold(Number(e.target.value))}
+            className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200"
+          >
+            <option value="0.2">低于 20% 自动进食</option>
+            <option value="0.3">低于 30% 自动进食</option>
+            <option value="0.5">低于 50% 自动进食</option>
+            <option value="0.7">低于 70% 自动进食</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={handleApplyAllAutoEat}
+            className="rounded-lg bg-emerald-600 px-3.5 py-1.5 font-semibold text-white transition hover:bg-emerald-500"
+          >
+            {bulkAppliedTip ? '✓ 已应用到全队' : '应用到全部主队'}
+          </button>
         </div>
       </div>
 

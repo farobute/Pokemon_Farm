@@ -28,6 +28,7 @@ describe('Save migration and JSON import/export', () => {
     expect(migrated).not.toBeNull();
     expect(migrated!.version).toBe(CURRENT_SAVE_VERSION);
     expect(migrated!.ecologyPoints).toBe(15);
+    expect(migrated!.ecologyWarehouseExpansions).toBe(0);
     expect(migrated!.activeWorkshop).toBeNull();
     expect(migrated!.autoCatchPolicy.pokeballItemId).toBe('poke_ball');
   });

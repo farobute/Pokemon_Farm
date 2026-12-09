@@ -3,6 +3,8 @@ import { INNATE_TRAITS_REGISTRY, ITEMS_REGISTRY, SPECIES_REGISTRY } from '@/data
 import {
   calculateReleaseEcologyPoints,
   compareQualityTier,
+  ECOLOGY_WAREHOUSE_EXPANSION_STEP,
+  getEcologyWarehouseExpansionCost,
   getMaxPartyCapacity,
   getMaxWarehouseCapacity,
 } from '@/engine';
@@ -22,15 +24,28 @@ export function WarehousePanel() {
   const pokemonById = useGameStore((s) => s.pokemonById);
   const buildings = useGameStore((s) => s.buildings);
   const ecologyPoints = useGameStore((s) => s.ecologyPoints);
+  const ecologyWarehouseExpansions = useGameStore(
+    (s) => s.ecologyWarehouseExpansions,
+  );
   const moveToParty = useGameStore((s) => s.moveToParty);
   const moveToWarehouse = useGameStore((s) => s.moveToWarehouse);
   const releasePokemon = useGameStore((s) => s.releasePokemon);
+  const expandWarehouseWithEcologyPoints = useGameStore(
+    (s) => s.expandWarehouseWithEcologyPoints,
+  );
 
   const [workFilter, setWorkFilter] = useState<WorkCategory | 'all'>('all');
   const [sortBy, setSortBy] = useState<'tier' | 'level' | 'dex'>('tier');
 
   const maxParty = getMaxPartyCapacity(buildings);
-  const maxWarehouse = getMaxWarehouseCapacity(buildings);
+  const maxWarehouse = getMaxWarehouseCapacity(
+    buildings,
+    ecologyWarehouseExpansions,
+  );
+  const expansionCost = getEcologyWarehouseExpansionCost(
+    ecologyWarehouseExpansions,
+  );
+  const canExpandWarehouse = ecologyPoints >= expansionCost;
 
   const warehousePokemons = Object.values(pokemonById)
     .filter((p) => !partyUids.includes(p.uid))
@@ -81,8 +96,22 @@ export function WarehousePanel() {
             对比收服个体的先天特性词条与品级择优编入主队（当前主队 {partyUids.length}/{maxParty}）；多余个体可放归自然换取生态研究点数。
           </p>
         </div>
-        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs font-semibold text-emerald-300">
-          🌿 生态研究点数：{ecologyPoints} 点
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs font-semibold text-emerald-300">
+            🌿 生态研究点数：{ecologyPoints} 点
+          </div>
+          <button
+            type="button"
+            disabled={!canExpandWarehouse}
+            onClick={expandWarehouseWithEcologyPoints}
+            className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+              canExpandWarehouse
+                ? 'bg-emerald-600 text-white hover:bg-emerald-500'
+                : 'cursor-not-allowed border border-slate-800 bg-slate-900 text-slate-500'
+            }`}
+          >
+            +{ECOLOGY_WAREHOUSE_EXPANSION_STEP} 仓库席位 ({expansionCost} 🌿)
+          </button>
         </div>
       </div>
 

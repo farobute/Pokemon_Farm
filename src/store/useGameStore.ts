@@ -12,9 +12,11 @@ import {
   advanceGameTick,
   calculateReleaseEcologyPoints,
   canPokemonPerformWork,
+  ECOLOGY_WAREHOUSE_EXPANSION_STEP,
   evolvePokemonInstance,
   feedPokemonDish,
   getBuildingLevel,
+  getEcologyWarehouseExpansionCost,
   getMaxFarmPlots,
   getMaxPartyCapacity,
   hasRequiredItems,
@@ -131,6 +133,7 @@ export interface GameStore extends GameSaveState {
     foodItemId: string | null,
     threshold: number,
   ) => void;
+  setAllPartyAutoEat: (foodItemId: string | null, threshold: number) => void;
   equipHeldItem: (pokemonUid: string, itemId: string | null) => void;
   evolvePokemon: (pokemonUid: string) => void;
 
@@ -139,6 +142,7 @@ export interface GameStore extends GameSaveState {
   moveToWarehouse: (pokemonUid: string) => void;
   releasePokemon: (pokemonUid: string) => void;
   redeemEcologyItem: (itemId: string) => void;
+  expandWarehouseWithEcologyPoints: () => void;
 }
 
 export const useGameStore = create<GameStore>((set, get) => ({
@@ -469,6 +473,22 @@ export const useGameStore = create<GameStore>((set, get) => ({
       };
     }),
 
+  setAllPartyAutoEat: (foodItemId, threshold) =>
+    set((state) => {
+      const clampedThreshold = Math.min(0.8, Math.max(0.1, threshold));
+      const pokemonById = { ...state.pokemonById };
+      for (const uid of state.partyUids) {
+        const poke = pokemonById[uid];
+        if (!poke) continue;
+        pokemonById[uid] = {
+          ...poke,
+          autoEatFoodId: foodItemId,
+          autoEatThreshold: clampedThreshold,
+        };
+      }
+      return { pokemonById };
+    }),
+
   equipHeldItem: (pokemonUid, itemId) =>
     set((state) => {
       const poke = state.pokemonById[pokemonUid];
@@ -622,6 +642,30 @@ export const useGameStore = create<GameStore>((set, get) => ({
           ...state.inventory,
           [itemId]: (state.inventory[itemId] ?? 0) + 1,
         },
+      };
+    }),
+
+  expandWarehouseWithEcologyPoints: () =>
+    set((state) => {
+      const cost = getEcologyWarehouseExpansionCost(
+        state.ecologyWarehouseExpansions,
+      );
+      if (state.ecologyPoints < cost) return state;
+
+      const nextExpansions = state.ecologyWarehouseExpansions + 1;
+      const now = Date.now();
+      return {
+        ecologyPoints: state.ecologyPoints - cost,
+        ecologyWarehouseExpansions: nextExpansions,
+        activityLogs: [
+          {
+            id: `wh-exp-${now}-${nextExpansions}`,
+            timestampMs: now,
+            kind: 'system' as const,
+            message: `消耗 ${cost} 生态点数扩建了自然仓库（+${ECOLOGY_WAREHOUSE_EXPANSION_STEP} 席位，累计生态扩建 ${nextExpansions} 次）。`,
+          },
+          ...state.activityLogs,
+        ].slice(0, 30),
       };
     }),
 }));
