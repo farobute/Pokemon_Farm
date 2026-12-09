@@ -1,5 +1,6 @@
 export * from './typeChart';
 export * from './traits';
+export * from './auras';
 export * from './species';
 export * from './items';
 export * from './tasks';

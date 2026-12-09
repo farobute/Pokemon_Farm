@@ -6,8 +6,10 @@ import {
   INNATE_TRAITS_REGISTRY,
   ITEMS_REGISTRY,
   SPECIES_REGISTRY,
+  TEAM_AURAS_REGISTRY,
 } from '@/data';
 import {
+  getActivePartyTeamAuras,
   getAvailableEvolutionTarget,
   getMaxPartyCapacity,
   getRequiredExpForNextLevel,
@@ -108,6 +110,8 @@ export function PartyPanel() {
     window.setTimeout(() => setBulkAppliedTip(false), 1800);
   };
 
+  const activeTeamAuras = getActivePartyTeamAuras(partyUids, pokemonById);
+
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/80 p-4">
@@ -137,6 +141,37 @@ export function PartyPanel() {
             </button>
           )}
         </div>
+      </div>
+
+      {/* 主队活跃全队光环状态栏 */}
+      <div className="mb-4 rounded-xl border border-sky-500/25 bg-slate-900/75 px-4 py-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-bold text-sky-300">
+            ✨ 主队活跃全队光环 ({activeTeamAuras.length})
+          </span>
+          <span className="text-[11px] text-slate-400">
+            仅主队中一阶进化最终形态的光环对全队生效（同名光环取最高不叠加）
+          </span>
+        </div>
+        {activeTeamAuras.length > 0 ? (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {activeTeamAuras.map(({ aura, sourceSpeciesName }) => (
+              <div
+                key={aura.id}
+                className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-1.5"
+              >
+                <span className="font-bold text-sky-200">
+                  【{aura.name}】({sourceSpeciesName})
+                </span>
+                <span className="ml-2 text-slate-300">{aura.description}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="mt-1.5 text-[11px] text-slate-500">
+            暂无活跃光环。将鲤鱼王→暴鲤龙、乌波→沼王、卡蒂狗→风速狗或大牙狸→大尾狸进化并编入主队即可激活全队增益！
+          </div>
+        )}
       </div>
 
       {/* 统一自动进食控制栏 */}
@@ -433,13 +468,35 @@ export function PartyPanel() {
                   ))}
                 </div>
                 <div className="mt-1.5 space-y-1.5">
+                  {species?.teamAuraId && TEAM_AURAS_REGISTRY[species.teamAuraId] && (
+                    <div className="flex items-center justify-between rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1.5">
+                      <div>
+                        <span className="font-semibold text-sky-200">
+                          🌟 光环：{TEAM_AURAS_REGISTRY[species.teamAuraId]!.name}
+                        </span>
+                        <span className="ml-1.5 text-[11px] text-slate-300">
+                          {TEAM_AURAS_REGISTRY[species.teamAuraId]!.description}
+                        </span>
+                      </div>
+                      <span className="rounded border border-sky-400/40 bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
+                        全队光环
+                      </span>
+                    </div>
+                  )}
                   {poke.innateTraits.map((t) => {
                     const tDef = INNATE_TRAITS_REGISTRY[t.traitId];
                     const val = tDef?.effect.valueByTier[t.tier] ?? 0;
-                    const formattedVal =
-                      tDef?.effect.modifier === 'double_drop_chance'
-                        ? `+${Math.round(val * 100)}%`
-                        : `${tDef?.effect.modifier === 'satiety_cost_reduce' ? '-' : '+'}${val}%`;
+                    const secVal = tDef?.effect.secondaryValueByTier?.[t.tier] ?? 0;
+                    let formattedVal = `+${val}%`;
+                    if (tDef?.effect.modifier === 'double_drop_chance') {
+                      formattedVal = `+${Math.round(val * 100)}%`;
+                    } else if (tDef?.effect.modifier === 'satiety_cost_reduce') {
+                      formattedVal = `-${val}%`;
+                    } else if (tDef?.effect.modifier === 'work_speed_and_double_drop') {
+                      formattedVal = `速度+${val}% · 双倍+${Math.round(secVal * 100)}%`;
+                    } else if (tDef?.effect.modifier === 'work_encounter_capture') {
+                      formattedVal = `奇遇 ${(val * 100).toFixed(1)}%`;
+                    }
 
                     return (
                       <div

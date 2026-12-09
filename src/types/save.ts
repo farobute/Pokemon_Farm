@@ -11,7 +11,7 @@ import type {
   PlayerSkillState,
 } from './work';
 
-export const CURRENT_SAVE_VERSION = 4;
+export const CURRENT_SAVE_VERSION = 5;
 
 export interface GameSaveState {
   version: number;
@@ -22,6 +22,8 @@ export interface GameSaveState {
   pokemonById: Record<string, PokemonInstance>;
   /** 已解锁图鉴物种 ID 列表 */
   discoveredSpeciesIds: string[];
+  /** 已收录的无进化特殊藏品/传说宝可梦物种 ID 列表（不占仓库，提供永久全局增益） */
+  collectedSpecialIds: string[];
   /** 累计成功收服野生宝可梦次数 */
   totalCapturedCount: number;
   /** 背包物品数量映射 itemId -> count */

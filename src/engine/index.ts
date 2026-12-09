@@ -1,5 +1,6 @@
 export * from './xp';
 export * from './mastery';
+export * from './globalBonuses';
 export * from './capacity';
 export * from './satiety';
 export * from './workEfficiency';

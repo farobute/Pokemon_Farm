@@ -5,14 +5,18 @@ const GRASS_TRAITS = [
   'keen_forager',
   'verdant_blessing',
   'photosynthesis',
+  'verdant_harmony',
+  'forest_encounter',
   'slow_metabolism',
   'quick_learner',
+  'efficient_mastery',
 ] as const;
 
 const BUG_TRAITS = [
   'forest_gatherer',
   'keen_forager',
   'verdant_blessing',
+  'forest_encounter',
   'quick_learner',
   'untamed_vigor',
 ] as const;
@@ -20,9 +24,11 @@ const BUG_TRAITS = [
 const WATER_TRAITS = [
   'tidal_angler',
   'abundant_shoal',
+  'fishing_star',
   'photosynthesis',
   'slow_metabolism',
   'untamed_vigor',
+  'efficient_mastery',
 ] as const;
 
 const FIRE_TRAITS = [
@@ -31,6 +37,7 @@ const FIRE_TRAITS = [
   'untamed_vigor',
   'quick_learner',
   'forest_gatherer',
+  'efficient_mastery',
 ] as const;
 
 const FIGHTING_TRAITS = [
@@ -44,17 +51,19 @@ const FIGHTING_TRAITS = [
 const ROCK_STEEL_TRAITS = [
   'rock_breaker',
   'ore_intuition',
-  'precision_spark',
+  'ore_encounter',
+  'master_craftsmanship',
   'master_builder',
   'slow_metabolism',
 ] as const;
 
 const ELECTRIC_TRAITS = [
   'precision_spark',
+  'master_craftsmanship',
   'tidal_angler',
   'keen_forager',
   'quick_learner',
-  'untamed_vigor',
+  'efficient_mastery',
 ] as const;
 
 const PSYCHIC_FAIRY_TRAITS = [
@@ -63,6 +72,7 @@ const PSYCHIC_FAIRY_TRAITS = [
   'keen_forager',
   'quick_learner',
   'slow_metabolism',
+  'efficient_mastery',
 ] as const;
 
 /**
@@ -246,6 +256,7 @@ export const SPECIES_REGISTRY: Readonly<Record<string, PokemonSpecies>> = {
     baseMaxSatiety: 175,
     innateTraitPool: FIRE_TRAITS,
     evolutions: [],
+    teamAuraId: 'sunny_patrol',
   },
 
   // 6. 腕力家族 (伐木/采矿/建造全能重体力支柱)
@@ -348,6 +359,7 @@ export const SPECIES_REGISTRY: Readonly<Record<string, PokemonSpecies>> = {
     baseMaxSatiety: 190,
     innateTraitPool: WATER_TRAITS,
     evolutions: [],
+    teamAuraId: 'rain_dance',
   },
 
   // 9. 迷你龙家族 (秘境准神，后期全能高战力守护者)
@@ -448,8 +460,9 @@ export const SPECIES_REGISTRY: Readonly<Record<string, PokemonSpecies>> = {
     types: ['water', 'ground'],
     workCapabilities: ['fishing', 'farming', 'mining', 'construction', 'exploration'],
     baseMaxSatiety: 165,
-    innateTraitPool: ['tidal_angler', 'photosynthesis', 'rock_breaker', 'slow_metabolism', 'abundant_shoal'],
+    innateTraitPool: ['tidal_angler', 'photosynthesis', 'rock_breaker', 'slow_metabolism', 'abundant_shoal', 'fishing_star'],
     evolutions: [],
+    teamAuraId: 'damp_loam',
   },
 
   // 12. 拉鲁拉丝家族 (超能/妖精系料理与精细手工大师)
@@ -550,8 +563,9 @@ export const SPECIES_REGISTRY: Readonly<Record<string, PokemonSpecies>> = {
     types: ['normal', 'water'],
     workCapabilities: ['woodcutting', 'fishing', 'construction', 'foraging', 'exploration'],
     baseMaxSatiety: 155,
-    innateTraitPool: ['timber_cleaver', 'master_builder', 'tidal_angler', 'slow_metabolism', 'lumber_bounty'],
+    innateTraitPool: ['timber_cleaver', 'master_builder', 'tidal_angler', 'slow_metabolism', 'lumber_bounty', 'fishing_star'],
     evolutions: [],
+    teamAuraId: 'dam_foreman',
   },
 
   // 15. 搬运小匠家族 (农场建筑工程与巨木砍伐头号专家)
@@ -590,5 +604,137 @@ export const SPECIES_REGISTRY: Readonly<Record<string, PokemonSpecies>> = {
     baseMaxSatiety: 205,
     innateTraitPool: FIGHTING_TRAITS,
     evolutions: [],
+  },
+
+  // ================= 无进化稀有生态与传说/幻之藏品宝可梦 (不占仓库) =================
+  tauros: {
+    id: 'tauros',
+    dexNumber: 128,
+    name: '肯泰罗',
+    emoji: '🐂',
+    habitatHint: '特殊藏品 · 碎岩山麓低概率出没',
+    types: ['normal'],
+    workCapabilities: ['exploration'],
+    baseMaxSatiety: 150,
+    innateTraitPool: ['untamed_vigor'],
+    evolutions: [],
+    isCollectionOnly: true,
+  },
+  lapras: {
+    id: 'lapras',
+    dexNumber: 131,
+    name: '拉普拉斯',
+    emoji: '🦕',
+    habitatHint: '特殊藏品 · 碧波河湾低概率出没',
+    types: ['water', 'ice'],
+    workCapabilities: ['exploration'],
+    baseMaxSatiety: 160,
+    innateTraitPool: ['tidal_angler'],
+    evolutions: [],
+    isCollectionOnly: true,
+  },
+  ditto: {
+    id: 'ditto',
+    dexNumber: 132,
+    name: '百变怪',
+    emoji: '🟣',
+    habitatHint: '特殊藏品 · 翠绿林缘极低概率出没',
+    types: ['normal'],
+    workCapabilities: ['exploration'],
+    baseMaxSatiety: 120,
+    innateTraitPool: ['efficient_mastery'],
+    evolutions: [],
+    isCollectionOnly: true,
+  },
+  snorlax: {
+    id: 'snorlax',
+    dexNumber: 143,
+    name: '卡比兽',
+    emoji: '😴',
+    habitatHint: '特殊藏品 · 翠绿林缘 / 碧波河湾罕见沉睡',
+    types: ['normal'],
+    workCapabilities: ['exploration'],
+    baseMaxSatiety: 250,
+    innateTraitPool: ['slow_metabolism'],
+    evolutions: [],
+    isCollectionOnly: true,
+  },
+  absol: {
+    id: 'absol',
+    dexNumber: 359,
+    name: '阿勃梭鲁',
+    emoji: '🌙',
+    habitatHint: '特殊藏品 · 熔岩峡谷罕见现身',
+    types: ['dark'],
+    workCapabilities: ['exploration'],
+    baseMaxSatiety: 150,
+    innateTraitPool: ['untamed_vigor'],
+    evolutions: [],
+    isCollectionOnly: true,
+  },
+  articuno: {
+    id: 'articuno',
+    dexNumber: 144,
+    name: '急冻鸟',
+    emoji: '❄️',
+    habitatHint: '传说藏品 · 云雾秘境极低概率降临',
+    types: ['ice', 'flying'],
+    workCapabilities: ['exploration'],
+    baseMaxSatiety: 200,
+    innateTraitPool: ['untamed_vigor'],
+    evolutions: [],
+    isCollectionOnly: true,
+  },
+  zapdos: {
+    id: 'zapdos',
+    dexNumber: 145,
+    name: '闪电鸟',
+    emoji: '⚡',
+    habitatHint: '传说藏品 · 碎岩山麓 / 熔岩峡谷极低概率降临',
+    types: ['electric', 'flying'],
+    workCapabilities: ['exploration'],
+    baseMaxSatiety: 200,
+    innateTraitPool: ['untamed_vigor'],
+    evolutions: [],
+    isCollectionOnly: true,
+  },
+  moltres: {
+    id: 'moltres',
+    dexNumber: 146,
+    name: '火焰鸟',
+    emoji: '🔥',
+    habitatHint: '传说藏品 · 熔岩峡谷极低概率降临',
+    types: ['fire', 'flying'],
+    workCapabilities: ['exploration'],
+    baseMaxSatiety: 200,
+    innateTraitPool: ['untamed_vigor'],
+    evolutions: [],
+    isCollectionOnly: true,
+  },
+  celebi: {
+    id: 'celebi',
+    dexNumber: 251,
+    name: '雪拉比',
+    emoji: '🧚',
+    habitatHint: '幻之藏品 · 碧波河湾 / 云雾秘境极低概率显现',
+    types: ['psychic', 'grass'],
+    workCapabilities: ['exploration'],
+    baseMaxSatiety: 200,
+    innateTraitPool: ['efficient_mastery'],
+    evolutions: [],
+    isCollectionOnly: true,
+  },
+  mew: {
+    id: 'mew',
+    dexNumber: 151,
+    name: '梦幻',
+    emoji: '🩷',
+    habitatHint: '幻之藏品 · 云雾秘境极微概率奇迹现身',
+    types: ['psychic'],
+    workCapabilities: ['exploration'],
+    baseMaxSatiety: 220,
+    innateTraitPool: ['efficient_mastery'],
+    evolutions: [],
+    isCollectionOnly: true,
   },
 };

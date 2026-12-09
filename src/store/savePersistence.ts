@@ -53,6 +53,7 @@ export function createInitialGameState(nowMs = Date.now()): GameSaveState {
       [starterUid]: starterBulbasaur,
     },
     discoveredSpeciesIds: ['bulbasaur'],
+    collectedSpecialIds: [],
     totalCapturedCount: 0,
     inventory: {
       red_apricorn: 4,
@@ -177,6 +178,9 @@ export function migrateSaveData(raw: unknown, nowMs = Date.now()): GameSaveState
     discoveredSpeciesIds: Array.isArray(obj.discoveredSpeciesIds)
       ? obj.discoveredSpeciesIds.filter((s): s is string => typeof s === 'string')
       : fallback.discoveredSpeciesIds,
+    collectedSpecialIds: Array.isArray(obj.collectedSpecialIds)
+      ? obj.collectedSpecialIds.filter((s): s is string => typeof s === 'string')
+      : [],
     totalCapturedCount:
       typeof obj.totalCapturedCount === 'number' ? obj.totalCapturedCount : 0,
     inventory:
@@ -230,6 +234,7 @@ export function extractPureSaveState(state: GameSaveState): GameSaveState {
     partyUids: state.partyUids,
     pokemonById: state.pokemonById,
     discoveredSpeciesIds: state.discoveredSpeciesIds,
+    collectedSpecialIds: state.collectedSpecialIds,
     totalCapturedCount: state.totalCapturedCount,
     inventory: state.inventory,
     ecologyPoints: state.ecologyPoints,

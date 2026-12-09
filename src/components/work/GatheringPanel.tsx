@@ -4,6 +4,7 @@ import { GATHERING_TASKS_REGISTRY, ITEMS_REGISTRY, SPECIES_REGISTRY } from '@/da
 import {
   calculatePokemonWorkStats,
   canPokemonPerformWork,
+  getGlobalBonusSummary,
   getMasteryEntry,
 } from '@/engine';
 import { useGameStore } from '@/store/useGameStore';
@@ -24,6 +25,7 @@ export function GatheringPanel({ category }: { category: NonFarmingFieldCategory
   const masteryById = useGameStore((s) => s.masteryById);
   const partyUids = useGameStore((s) => s.partyUids);
   const pokemonById = useGameStore((s) => s.pokemonById);
+  const collectedSpecialIds = useGameStore((s) => s.collectedSpecialIds);
   const buildings = useGameStore((s) => s.buildings);
   const activeWorkSlots = useGameStore((s) => s.activeWorkSlots);
   const assignFieldTask = useGameStore((s) => s.assignFieldTask);
@@ -41,6 +43,10 @@ export function GatheringPanel({ category }: { category: NonFarmingFieldCategory
     );
 
   const nowMs = Date.now();
+  const globalBonuses = getGlobalBonusSummary(
+    { partyUids, pokemonById, collectedSpecialIds },
+    category,
+  );
 
   return (
     <div>
@@ -134,6 +140,7 @@ export function GatheringPanel({ category }: { category: NonFarmingFieldCategory
                         playerSkill.level,
                         buildings,
                         masteryEntry.level,
+                        globalBonuses,
                       );
                       const pct = Math.min(
                         100,

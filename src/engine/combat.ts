@@ -45,10 +45,15 @@ export function calculateCatchProbability(
   pokeballMultiplier: number,
   squadPower: number,
   wildLevel: number,
+  catchRateBonusPct = 0,
 ): number {
   const powerBonus = squadPower >= wildLevel * 1.5 ? 1.15 : 1.0;
-  const raw = baseCatchRate * pokeballMultiplier * powerBonus;
-  return Math.min(1, Math.max(0.05, Number(raw.toFixed(4))));
+  const raw =
+    baseCatchRate *
+    pokeballMultiplier *
+    powerBonus *
+    (1 + catchRateBonusPct / 100);
+  return Math.min(1, Math.max(0.03, Number(raw.toFixed(4))));
 }
 
 /**
@@ -89,6 +94,7 @@ export function shouldAttemptAutoCatch(params: {
   wildSpeciesId: string;
   wildPrimaryTraitTier: QualityTier;
   discoveredSpeciesIds: readonly string[];
+  collectedSpecialIds?: readonly string[];
   inventory: Readonly<Record<string, number>>;
   currentOwnedCount: number;
   maxTotalCapacity: number;
@@ -98,13 +104,21 @@ export function shouldAttemptAutoCatch(params: {
     wildSpeciesId,
     wildPrimaryTraitTier,
     discoveredSpeciesIds,
+    collectedSpecialIds = [],
     inventory,
     currentOwnedCount,
     maxTotalCapacity,
   } = params;
 
   if (!policy.enabled || !policy.pokeballItemId) return false;
-  if (currentOwnedCount >= maxTotalCapacity) return false;
+
+  const isCollectionOnly = Boolean(SPECIES_REGISTRY[wildSpeciesId]?.isCollectionOnly);
+  if (isCollectionOnly) {
+    // 已收录的特殊藏品不再消耗精灵球重复捕捉；未收录的藏品不占仓库容量
+    if (collectedSpecialIds.includes(wildSpeciesId)) return false;
+  } else {
+    if (currentOwnedCount >= maxTotalCapacity) return false;
+  }
 
   const ballDef = ITEMS_REGISTRY[policy.pokeballItemId];
   if (!ballDef || ballDef.category !== 'pokeball' || !ballDef.pokeball) return false;
@@ -114,7 +128,10 @@ export function shouldAttemptAutoCatch(params: {
     return false;
   }
 
-  if (compareQualityTier(wildPrimaryTraitTier, policy.minInnateTraitTier) < 0) {
+  if (
+    !isCollectionOnly &&
+    compareQualityTier(wildPrimaryTraitTier, policy.minInnateTraitTier) < 0
+  ) {
     return false;
   }
 

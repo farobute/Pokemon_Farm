@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   INNATE_TRAITS_REGISTRY,
   ITEMS_REGISTRY,
+  SPECIAL_COLLECTIONS_REGISTRY,
   SPECIES_REGISTRY,
 } from '@/data';
 import {
@@ -21,7 +22,7 @@ import {
   WORK_CATEGORY_LABELS,
 } from '@/utils/format';
 
-type PokedexSubTab = 'species' | 'traits' | 'ecology';
+type PokedexSubTab = 'species' | 'collections' | 'traits' | 'ecology';
 
 function formatTraitTierValue(
   trait: InnateTraitDefinition,
@@ -34,11 +35,19 @@ function formatTraitTierValue(
   if (trait.effect.modifier === 'satiety_cost_reduce') {
     return `-${val}%`;
   }
+  if (trait.effect.modifier === 'work_speed_and_double_drop') {
+    const secVal = trait.effect.secondaryValueByTier?.[tier] ?? 0;
+    return `+${val}%速 / +${Math.round(secVal * 100)}%双倍`;
+  }
+  if (trait.effect.modifier === 'work_encounter_capture') {
+    return `${(val * 100).toFixed(1)}%`;
+  }
   return `+${val}%`;
 }
 
 export function PokedexPanel() {
   const discoveredSpeciesIds = useGameStore((s) => s.discoveredSpeciesIds);
+  const collectedSpecialIds = useGameStore((s) => s.collectedSpecialIds);
   const totalCapturedCount = useGameStore((s) => s.totalCapturedCount);
   const ecologyPoints = useGameStore((s) => s.ecologyPoints);
   const ecologyWarehouseExpansions = useGameStore(
@@ -57,6 +66,7 @@ export function PokedexPanel() {
     (a, b) => a.dexNumber - b.dexNumber,
   );
   const allTraits = Object.values(INNATE_TRAITS_REGISTRY);
+  const allCollections = Object.values(SPECIAL_COLLECTIONS_REGISTRY);
   const exchangeItems = Object.values(ITEMS_REGISTRY).filter(
     (item) => typeof item.ecologyExchangeCost === 'number',
   );
@@ -85,6 +95,17 @@ export function PokedexPanel() {
             }`}
           >
             📖 物种图鉴 ({discoveredSpeciesIds.length}/{allSpecies.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('collections')}
+            className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+              subTab === 'collections'
+                ? 'border border-amber-500/40 bg-amber-500/20 text-amber-300'
+                : 'border border-slate-800 bg-slate-950/60 text-slate-300 hover:text-slate-100'
+            }`}
+          >
+            🏆 特殊藏品馆 ({collectedSpecialIds.length}/{allCollections.length})
           </button>
           <button
             type="button"
@@ -193,6 +214,83 @@ export function PokedexPanel() {
                       )}
                     </>
                   )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* 子标签 1.5：生态特殊藏品馆（无进化稀有生态 & 传说/幻之宝可梦） */}
+      {subTab === 'collections' && (
+        <section className="rounded-xl border border-amber-500/25 bg-slate-900/80 p-5">
+          <div className="mb-4">
+            <h2 className="text-lg font-bold text-amber-200">
+              🏆 生态特殊藏品馆 ({collectedSpecialIds.length} / {allCollections.length})
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              无进化稀有生态种与传说/幻之宝可梦收服后不占用任何仓库容量，立即永久激活全局被动增益！已收录后再次击败不再消耗精灵球，而是直接获赠生态精华与生态研究点数。
+            </p>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2">
+            {allCollections.map((col) => {
+              const sp = SPECIES_REGISTRY[col.speciesId];
+              const collected = collectedSpecialIds.includes(col.speciesId);
+              const isLegendary = col.rarityCategory === 'legendary_mythical';
+
+              return (
+                <div
+                  key={col.speciesId}
+                  className={`rounded-xl border p-4 transition ${
+                    collected
+                      ? isLegendary
+                        ? 'border-amber-400/50 bg-amber-500/10'
+                        : 'border-emerald-500/40 bg-emerald-500/10'
+                      : 'border-slate-800 bg-slate-950/50 opacity-75'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-3">
+                      <span className="text-3xl">{collected ? sp?.emoji : '❔'}</span>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-slate-100">
+                            {collected ? sp?.name : '未收录藏品'}
+                          </span>
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                              isLegendary
+                                ? 'bg-amber-500/20 text-amber-300'
+                                : 'bg-sky-500/20 text-sky-300'
+                            }`}
+                          >
+                            {isLegendary ? '传说 / 幻之' : '稀有生态'}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-slate-400">
+                          📍 {sp?.habitatHint}
+                        </div>
+                      </div>
+                    </div>
+
+                    <span
+                      className={`rounded-lg px-2 py-1 text-[11px] font-bold ${
+                        collected
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-slate-800 text-slate-500'
+                      }`}
+                    >
+                      {collected ? '✓ 已激活' : '未收录'}
+                    </span>
+                  </div>
+
+                  <div className="mt-3 rounded-lg border border-slate-800/80 bg-slate-950/70 px-3 py-2 text-xs text-slate-200">
+                    🌟 永久全局增益：{col.bonusDescription}
+                  </div>
+                  <div className="mt-1.5 text-[11px] text-slate-500">
+                    重复击败转化：生态精华 ×1 + {col.repeatEncounterEcologyPoints} 🌿 生态点数（不耗球）
+                  </div>
                 </div>
               );
             })}

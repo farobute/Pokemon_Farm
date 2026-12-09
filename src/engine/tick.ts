@@ -1,3 +1,4 @@
+import { SPECIAL_COLLECTIONS_REGISTRY } from '@/data/auras';
 import { BUILDINGS_REGISTRY } from '@/data/buildings';
 import { ITEMS_REGISTRY } from '@/data/items';
 import { RECIPES_REGISTRY } from '@/data/recipes';
@@ -22,6 +23,7 @@ import {
   calculatePassiveFarmPlotStats,
   normalizeFarmPlots,
 } from './farming';
+import { getGlobalBonusSummary } from './globalBonuses';
 import {
   applyMasteryExpGain,
   calculateMasteryExpGain,
@@ -155,6 +157,8 @@ export function advanceGameTick(
       ? state.farmSupervisorUid
       : null;
   const discoveredSet = new Set(state.discoveredSpeciesIds);
+  const collectedSpecialSet = new Set(state.collectedSpecialIds);
+  let ecologyPoints = state.ecologyPoints;
   let totalCapturedCount = state.totalCapturedCount;
   const newLogs: ActivityLogEntry[] = [];
   let logSeq = 0;
@@ -207,6 +211,14 @@ export function advanceGameTick(
     while (safetySteps < 50) {
       const skillState = playerSkills[slot.category];
       const masteryEntry = getMasteryEntry(masteryById, slot.taskId);
+      const gBonuses = getGlobalBonusSummary(
+        {
+          partyUids: state.partyUids,
+          pokemonById,
+          collectedSpecialIds: Array.from(collectedSpecialSet),
+        },
+        slot.category,
+      );
       const stats = calculatePokemonWorkStats(
         currentWorker,
         slot.category,
@@ -216,6 +228,7 @@ export function advanceGameTick(
         skillState.level,
         buildings,
         masteryEntry.level,
+        gBonuses,
       );
 
       if (progressMs < stats.effectiveDurationMs) break;
@@ -225,8 +238,47 @@ export function advanceGameTick(
       // 掉落产物
       rollDropTable(task.drops, stats.doubleDropChance, inventory, rng);
 
-      // 单条目专精经验与升级
-      const masteryGain = calculateMasteryExpGain(task.baseDurationMs);
+      // 工作奇遇免球获宠判定（满仓自动折算生态研究点数）
+      for (const enc of stats.workEncounters) {
+        if (rng() <= enc.chance && enc.speciesIds.length > 0) {
+          const pickedIdx = Math.min(
+            enc.speciesIds.length - 1,
+            Math.floor(rng() * enc.speciesIds.length),
+          );
+          const spId = enc.speciesIds[pickedIdx]!;
+          const spDef = SPECIES_REGISTRY[spId];
+          const maxTotalCap =
+            getMaxPartyCapacity(buildings) +
+            getMaxWarehouseCapacity(buildings, state.ecologyWarehouseExpansions);
+
+          if (Object.keys(pokemonById).length >= maxTotalCap) {
+            ecologyPoints += 12;
+            pushLog(
+              'capture',
+              `✨ 工作奇遇！${spDef?.name ?? spId} 前来亲近，因仓库已满转化为 +12 生态研究点数！`,
+            );
+          } else {
+            const wildLv = 1 + Math.floor(rng() * 3);
+            const uid = `enc-${nowMs}-${totalCapturedCount + 1}-${Math.floor(rng() * 100000)}`;
+            const newPoke = createWildPokemonInstance(spId, wildLv, uid, rng);
+            if (newPoke) {
+              pokemonById = { ...pokemonById, [newPoke.uid]: newPoke };
+              discoveredSet.add(spId);
+              totalCapturedCount += 1;
+              pushLog(
+                'capture',
+                `✨ 工作奇遇免球获宠！${spDef?.name ?? spId} (Lv.${wildLv}) 主动加入了你的农场！`,
+              );
+            }
+          }
+        }
+      }
+
+      // 单条目专精经验与升级（受高效精通特性与藏品全局加成影响）
+      const masteryGain = calculateMasteryExpGain(
+        task.baseDurationMs,
+        stats.masteryExpBonusPct,
+      );
       const masteryRes = applyMasteryExpGain(masteryById, slot.taskId, masteryGain);
       masteryById = masteryRes.masteryById;
 
@@ -306,6 +358,14 @@ export function advanceGameTick(
     while (safetyHarvests < 50) {
       const supervisor = farmSupervisorUid ? (pokemonById[farmSupervisorUid] ?? null) : null;
       const masteryEntry = getMasteryEntry(masteryById, cropTask.id);
+      const farmGlobal = getGlobalBonusSummary(
+        {
+          partyUids: state.partyUids,
+          pokemonById,
+          collectedSpecialIds: Array.from(collectedSpecialSet),
+        },
+        'farming',
+      );
       const stats = calculatePassiveFarmPlotStats(
         cropTask,
         supervisor,
@@ -313,6 +373,7 @@ export function advanceGameTick(
         playerSkills.farming.level,
         masteryEntry.level,
         buildings,
+        farmGlobal,
       );
 
       if (!readyToHarvest && progressMs < stats.effectiveDurationMs) break;
@@ -345,7 +406,10 @@ export function advanceGameTick(
         );
         playerSkills.farming = { ...fSkill, level: pExp.level, exp: pExp.exp };
 
-        const mGain = calculateMasteryExpGain(cropTask.baseDurationMs);
+        const mGain = calculateMasteryExpGain(
+          cropTask.baseDurationMs,
+          stats.masteryExpBonusPct,
+        );
         masteryById = applyMasteryExpGain(masteryById, cropTask.id, mGain).masteryById;
 
         // 园艺主管宝可梦经验与饱食度扣减
@@ -443,10 +507,19 @@ export function advanceGameTick(
         squadSpeedSum += (m.level - 1) * 1.0 + mods.speedPct;
       }
       const avgMemberSpeed = squadSpeedSum / validSquadUids.length;
+      const expGlobal = getGlobalBonusSummary(
+        {
+          partyUids: state.partyUids,
+          pokemonById,
+          collectedSpecialIds: Array.from(collectedSpecialSet),
+        },
+        'exploration',
+      );
       const totalSpeedPct =
         avgMemberSpeed +
         (explorationSkill.level - 1) * 1.5 +
-        getGlobalBuildingSpeedBonusPct(buildings);
+        getGlobalBuildingSpeedBonusPct(buildings) +
+        expGlobal.speedBonusPct;
       const effectiveCycleMs = Math.max(
         1000,
         Math.round(zone.cycleDurationMs / (1 + totalSpeedPct / 100)),
@@ -511,57 +584,81 @@ export function advanceGameTick(
             exp: pExp.exp,
           };
 
-          // 生成野生个体并按自动投球策略尝试收服
-          const newUid = `poke-${nowMs}-${totalCapturedCount + 1}-${Math.floor(rng() * 100000)}`;
-          const candidate = createWildPokemonInstance(
-            encounter.speciesId,
-            wildLevel,
-            newUid,
-            rng,
-          );
+          // 特殊藏品种：若已收录则不耗球，直接转化为生态点数与珍稀精华
+          if (wildSpecies.isCollectionOnly && collectedSpecialSet.has(wildSpecies.id)) {
+            const colDef = SPECIAL_COLLECTIONS_REGISTRY[wildSpecies.id];
+            const bonusPts = colDef?.repeatEncounterEcologyPoints ?? 20;
+            ecologyPoints += bonusPts;
+            addItem(inventory, 'vital_essence', 1);
+            pushLog(
+              'battle',
+              `再次击败已收录藏品 ${wildSpecies.name}，未消耗精灵球，获赠生态精华 ×1 与 +${bonusPts} 生态点数！`,
+            );
+          } else {
+            // 生成野生个体并按自动投球策略尝试收服
+            const newUid = `poke-${nowMs}-${totalCapturedCount + 1}-${Math.floor(rng() * 100000)}`;
+            const candidate = createWildPokemonInstance(
+              encounter.speciesId,
+              wildLevel,
+              newUid,
+              rng,
+            );
 
-          if (candidate) {
-            const primaryTier = candidate.innateTraits[0]?.tier ?? 'common';
-            const maxTotalCap =
-              getMaxPartyCapacity(buildings) +
-              getMaxWarehouseCapacity(buildings, state.ecologyWarehouseExpansions);
-            const currentCount = Object.keys(pokemonById).length;
+            if (candidate) {
+              const primaryTier = candidate.innateTraits[0]?.tier ?? 'common';
+              const maxTotalCap =
+                getMaxPartyCapacity(buildings) +
+                getMaxWarehouseCapacity(buildings, state.ecologyWarehouseExpansions);
+              const currentCount = Object.keys(pokemonById).length;
 
-            if (
-              shouldAttemptAutoCatch({
-                policy: state.autoCatchPolicy,
-                wildSpeciesId: encounter.speciesId,
-                wildPrimaryTraitTier: primaryTier,
-                discoveredSpeciesIds: Array.from(discoveredSet),
-                inventory,
-                currentOwnedCount: currentCount,
-                maxTotalCapacity: maxTotalCap,
-              })
-            ) {
-              const ballId = state.autoCatchPolicy.pokeballItemId!;
-              const ballDef = ITEMS_REGISTRY[ballId];
-              consumeItems(inventory, [{ itemId: ballId, quantity: 1 }]);
+              if (
+                shouldAttemptAutoCatch({
+                  policy: state.autoCatchPolicy,
+                  wildSpeciesId: encounter.speciesId,
+                  wildPrimaryTraitTier: primaryTier,
+                  discoveredSpeciesIds: Array.from(discoveredSet),
+                  collectedSpecialIds: Array.from(collectedSpecialSet),
+                  inventory,
+                  currentOwnedCount: currentCount,
+                  maxTotalCapacity: maxTotalCap,
+                })
+              ) {
+                const ballId = state.autoCatchPolicy.pokeballItemId!;
+                const ballDef = ITEMS_REGISTRY[ballId];
+                consumeItems(inventory, [{ itemId: ballId, quantity: 1 }]);
 
-              const catchProb = calculateCatchProbability(
-                encounter.baseCatchRate,
-                ballDef?.pokeball?.catchPowerMultiplier ?? 1,
-                squadPower,
-                wildLevel,
-              );
-
-              if (rng() <= catchProb) {
-                pokemonById = { ...pokemonById, [candidate.uid]: candidate };
-                discoveredSet.add(candidate.speciesId);
-                totalCapturedCount += 1;
-                pushLog(
-                  'capture',
-                  `成功收服 Lv.${wildLevel} ${wildSpecies.name}（先天特性品级：${primaryTier}）！`,
+                const catchProb = calculateCatchProbability(
+                  encounter.baseCatchRate,
+                  ballDef?.pokeball?.catchPowerMultiplier ?? 1,
+                  squadPower,
+                  wildLevel,
+                  expGlobal.catchRateBonusPct,
                 );
-              } else {
-                pushLog(
-                  'battle',
-                  `击败了 Lv.${wildLevel} ${wildSpecies.name}，但它挣脱了${ballDef?.name ?? '精灵球'}。`,
-                );
+
+                if (rng() <= catchProb) {
+                  if (wildSpecies.isCollectionOnly) {
+                    collectedSpecialSet.add(wildSpecies.id);
+                    discoveredSet.add(wildSpecies.id);
+                    totalCapturedCount += 1;
+                    pushLog(
+                      'capture',
+                      `🌟 奇迹收服特殊藏品【${wildSpecies.name}】！已录入图鉴特殊藏品馆（不占仓库），永久全局增益已激活！`,
+                    );
+                  } else {
+                    pokemonById = { ...pokemonById, [candidate.uid]: candidate };
+                    discoveredSet.add(candidate.speciesId);
+                    totalCapturedCount += 1;
+                    pushLog(
+                      'capture',
+                      `成功收服 Lv.${wildLevel} ${wildSpecies.name}（先天特性品级：${primaryTier}）！`,
+                    );
+                  }
+                } else {
+                  pushLog(
+                    'battle',
+                    `击败了 Lv.${wildLevel} ${wildSpecies.name}，但它挣脱了${ballDef?.name ?? '精灵球'}。`,
+                  );
+                }
               }
             }
           }
@@ -641,6 +738,14 @@ export function advanceGameTick(
 
         while (safety < 50) {
           const recipeMastery = getMasteryEntry(masteryById, recipe.id);
+          const wGlobal = getGlobalBonusSummary(
+            {
+              partyUids: state.partyUids,
+              pokemonById,
+              collectedSpecialIds: Array.from(collectedSpecialSet),
+            },
+            wCat,
+          );
           const wStats = calculateWorkshopStats(
             {
               playerSkills,
@@ -653,6 +758,7 @@ export function advanceGameTick(
             recipe.durationMs,
             nowMs,
             recipeMastery.level,
+            wGlobal,
           );
 
           if (progressMs < wStats.effectiveDurationMs) break;
@@ -672,7 +778,10 @@ export function advanceGameTick(
           addItem(inventory, recipe.output.itemId, outQty);
 
           // 配方单条目专精经验
-          const mGain = calculateMasteryExpGain(recipe.durationMs);
+          const mGain = calculateMasteryExpGain(
+            recipe.durationMs,
+            wStats.masteryExpBonusPct,
+          );
           masteryById = applyMasteryExpGain(masteryById, recipe.id, mGain).masteryById;
 
           // 玩家技能经验
@@ -814,8 +923,10 @@ export function advanceGameTick(
     lastSavedAtMs: nowMs,
     pokemonById,
     discoveredSpeciesIds: Array.from(discoveredSet),
+    collectedSpecialIds: Array.from(collectedSpecialSet),
     totalCapturedCount,
     inventory,
+    ecologyPoints,
     playerSkills,
     masteryById,
     farmPlots,

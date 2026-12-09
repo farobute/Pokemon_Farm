@@ -4,6 +4,7 @@ import { GATHERING_TASKS_REGISTRY, ITEMS_REGISTRY, SPECIES_REGISTRY } from '@/da
 import {
   calculatePassiveFarmPlotStats,
   canPokemonPerformWork,
+  getGlobalBonusSummary,
   getMasteryEntry,
   getMaxFarmPlots,
   normalizeFarmPlots,
@@ -16,6 +17,7 @@ export function FarmingPanel() {
   const masteryById = useGameStore((s) => s.masteryById);
   const partyUids = useGameStore((s) => s.partyUids);
   const pokemonById = useGameStore((s) => s.pokemonById);
+  const collectedSpecialIds = useGameStore((s) => s.collectedSpecialIds);
   const buildings = useGameStore((s) => s.buildings);
   const farmPlotsRaw = useGameStore((s) => s.farmPlots);
   const farmSupervisorUid = useGameStore((s) => s.farmSupervisorUid);
@@ -49,6 +51,10 @@ export function FarmingPanel() {
 
   const readyCount = plots.filter((p) => p.readyToHarvest && p.cropTaskId).length;
   const nowMs = Date.now();
+  const farmGlobalBonuses = getGlobalBonusSummary(
+    { partyUids, pokemonById, collectedSpecialIds },
+    'farming',
+  );
 
   return (
     <div>
@@ -150,6 +156,7 @@ export function FarmingPanel() {
                 farmingSkill.level,
                 masteryEntry?.level ?? 1,
                 buildings,
+                farmGlobalBonuses,
               )
             : null;
 

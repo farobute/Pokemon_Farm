@@ -6,17 +6,30 @@ import {
   INNATE_TRAITS_REGISTRY,
   ITEMS_REGISTRY,
   RECIPES_REGISTRY,
+  SPECIAL_COLLECTIONS_REGISTRY,
   SPECIES_REGISTRY,
+  TEAM_AURAS_REGISTRY,
 } from '@/data';
 
 describe('Static game data referential integrity & anti-deadlock guarantees', () => {
-  it('contains 30~45 curated ecological Pokémon species with valid evolutions and trait pools', () => {
+  it('contains curated regular working species and special collection species with valid evolutions, auras, and trait pools', () => {
     const speciesList = Object.values(SPECIES_REGISTRY);
-    expect(speciesList.length).toBeGreaterThanOrEqual(30);
-    expect(speciesList.length).toBeLessThanOrEqual(45);
+    const regularSpecies = speciesList.filter((s) => !s.isCollectionOnly);
+    const specialSpecies = speciesList.filter((s) => s.isCollectionOnly);
+
+    expect(regularSpecies.length).toBeGreaterThanOrEqual(40);
+    expect(specialSpecies.length).toBeGreaterThanOrEqual(8);
 
     for (const sp of speciesList) {
-      expect(sp.innateTraitPool.length).toBeGreaterThanOrEqual(4);
+      if (!sp.isCollectionOnly) {
+        expect(sp.innateTraitPool.length).toBeGreaterThanOrEqual(4);
+      }
+      if (sp.teamAuraId) {
+        expect(TEAM_AURAS_REGISTRY[sp.teamAuraId]).toBeDefined();
+      }
+      if (sp.isCollectionOnly) {
+        expect(SPECIAL_COLLECTIONS_REGISTRY[sp.id]).toBeDefined();
+      }
       for (const traitId of sp.innateTraitPool) {
         expect(INNATE_TRAITS_REGISTRY[traitId]).toBeDefined();
       }

@@ -5,6 +5,7 @@ import type {
   PokemonInstance,
 } from '@/types';
 import { getGlobalBuildingSpeedBonusPct } from './capacity';
+import type { GlobalBonusSummary } from './globalBonuses';
 import { getMasteryBonuses } from './mastery';
 import { canPokemonPerformWork, collectPokemonTraitModifiers } from './workEfficiency';
 
@@ -15,6 +16,7 @@ export interface PassiveFarmStats {
   speedBonusPct: number;
   effectiveSatietyCost: number;
   expMultiplier: number;
+  masteryExpBonusPct: number;
   supervisorActive: boolean;
 }
 
@@ -52,17 +54,21 @@ export function calculatePassiveFarmPlotStats(
   farmingSkillLevel = 1,
   masteryLevel = 1,
   buildings: Readonly<Record<string, BuildingState>> = {},
+  globalBonuses?: GlobalBonusSummary,
 ): PassiveFarmStats {
   const mastery = getMasteryBonuses(masteryLevel);
   let speedBonusPct =
     (farmingSkillLevel - 1) * 1.5 +
     getGlobalBuildingSpeedBonusPct(buildings) +
-    mastery.speedBonusPct;
+    mastery.speedBonusPct +
+    (globalBonuses?.speedBonusPct ?? 0);
 
-  let doubleDropChance = mastery.doubleDropChance;
+  let doubleDropChance =
+    mastery.doubleDropChance + (globalBonuses?.doubleDropChance ?? 0);
   let yieldMultiplier = 1.0;
-  let satietyReducePct = 0;
+  let satietyReducePct = globalBonuses?.satietyCostReducePct ?? 0;
   let expGainPct = 0;
+  let masteryExpBonusPct = globalBonuses?.masteryExpBonusPct ?? 0;
   let supervisorActive = false;
 
   if (
@@ -76,8 +82,9 @@ export function calculatePassiveFarmPlotStats(
     speedBonusPct += 20 + (supervisor.level - 1) * 1.2 + mods.speedPct;
     doubleDropChance = Math.min(0.95, doubleDropChance + 0.1 + mods.doubleDropChance);
     yieldMultiplier = Number((1 + Math.min(0.5, supervisor.level * 0.01)).toFixed(2));
-    satietyReducePct = mods.satietyReducePct;
+    satietyReducePct = Math.min(80, satietyReducePct + mods.satietyReducePct);
     expGainPct = mods.expGainPct;
+    masteryExpBonusPct += mods.masteryExpBonusPct;
   }
 
   const effectiveDurationMs = Math.max(
@@ -92,11 +99,12 @@ export function calculatePassiveFarmPlotStats(
 
   return {
     effectiveDurationMs,
-    doubleDropChance: Number(doubleDropChance.toFixed(4)),
+    doubleDropChance: Number(Math.min(0.95, doubleDropChance).toFixed(4)),
     yieldMultiplier,
     speedBonusPct: Number(speedBonusPct.toFixed(1)),
     effectiveSatietyCost,
     expMultiplier: Number((1 + expGainPct / 100).toFixed(3)),
+    masteryExpBonusPct,
     supervisorActive,
   };
 }

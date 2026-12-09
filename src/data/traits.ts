@@ -158,4 +158,69 @@ export const INNATE_TRAITS_REGISTRY: Readonly<Record<string, InnateTraitDefiniti
       valueByTier: { common: 7, uncommon: 13, rare: 20, epic: 30, legendary: 45 },
     },
   },
+  // ================= 新增三大特性类别 =================
+  efficient_mastery: {
+    id: 'efficient_mastery',
+    name: '高效精通',
+    description: '执行或协助任何工作时，获得的单条目专精经验提升',
+    effect: {
+      modifier: 'mastery_exp_pct',
+      valueByTier: { common: 15, uncommon: 25, rare: 38, epic: 55, legendary: 80 },
+    },
+  },
+  verdant_harmony: {
+    id: 'verdant_harmony',
+    name: '生机共鸣',
+    description: '兼顾种植速度提升与农田双倍丰收概率',
+    effect: {
+      modifier: 'work_speed_and_double_drop',
+      targetWork: 'farming',
+      valueByTier: { common: 8, uncommon: 14, rare: 22, epic: 32, legendary: 45 },
+      secondaryValueByTier: { common: 0.05, uncommon: 0.09, rare: 0.14, epic: 0.21, legendary: 0.3 },
+    },
+  },
+  master_craftsmanship: {
+    id: 'master_craftsmanship',
+    name: '巧夺天工',
+    description: '驻场协助道具加工时，同时提升制作速度与双倍产出概率',
+    effect: {
+      modifier: 'work_speed_and_double_drop',
+      targetWork: 'crafting',
+      valueByTier: { common: 8, uncommon: 14, rare: 22, epic: 32, legendary: 45 },
+      secondaryValueByTier: { common: 0.05, uncommon: 0.09, rare: 0.14, epic: 0.21, legendary: 0.3 },
+    },
+  },
+  fishing_star: {
+    id: 'fishing_star',
+    name: '钓鱼明星',
+    description: '垂钓完成时有概率免球直接捕获野生水系宝可梦（满仓自动折算生态点）',
+    effect: {
+      modifier: 'work_encounter_capture',
+      targetWork: 'fishing',
+      valueByTier: { common: 0.02, uncommon: 0.035, rare: 0.055, epic: 0.08, legendary: 0.12 },
+      encounterSpeciesIds: ['magikarp', 'wooper', 'squirtle'],
+    },
+  },
+  forest_encounter: {
+    id: 'forest_encounter',
+    name: '林间奇遇',
+    description: '林地采集完成时有概率免球结识并收服林栖宝可梦（满仓自动折算生态点）',
+    effect: {
+      modifier: 'work_encounter_capture',
+      targetWork: 'foraging',
+      valueByTier: { common: 0.02, uncommon: 0.035, rare: 0.05, epic: 0.075, legendary: 0.11 },
+      encounterSpeciesIds: ['caterpie', 'bidoof', 'bulbasaur'],
+    },
+  },
+  ore_encounter: {
+    id: 'ore_encounter',
+    name: '岩洞奇遇',
+    description: '矿脉采掘完成时有概率免球发现并收服矿脉宝可梦（满仓自动折算生态点）',
+    effect: {
+      modifier: 'work_encounter_capture',
+      targetWork: 'mining',
+      valueByTier: { common: 0.02, uncommon: 0.035, rare: 0.05, epic: 0.075, legendary: 0.11 },
+      encounterSpeciesIds: ['geodude', 'aron'],
+    },
+  },
 };

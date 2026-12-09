@@ -6,7 +6,9 @@ import {
   deductSatietyWithAutoEat,
   evolvePokemonInstance,
   feedPokemonDish,
+  getActivePartyTeamAuras,
   getEcologyWarehouseExpansionCost,
+  getGlobalBonusSummary,
   getMasteryEntry,
   getMaxWarehouseCapacity,
   simulateOfflineProgress,
@@ -35,6 +37,7 @@ function makeStarterSave(): GameSaveState {
     partyUids: ['p1'],
     pokemonById: { p1: starter },
     discoveredSpeciesIds: ['bulbasaur'],
+    collectedSpecialIds: [],
     totalCapturedCount: 0,
     inventory: { berry_stew: 2, poke_ball: 5, honey_mint_tea: 1 },
     ecologyPoints: 0,
@@ -269,5 +272,89 @@ describe('Core idle engine mechanics', () => {
     expect(
       getMasteryEntry(after30MinAuto.nextState.masteryById, 'farm_sweet_wheat').level,
     ).toBeGreaterThan(1);
+  });
+
+  it('activates one-stage evolution team auras only when in party and deduplicates same-name auras', () => {
+    const base = makeStarterSave();
+    const gyarados1: PokemonInstance = {
+      ...base.pokemonById['p1']!,
+      uid: 'g1',
+      speciesId: 'gyarados',
+    };
+    const gyarados2: PokemonInstance = {
+      ...gyarados1,
+      uid: 'g2',
+    };
+    const arcanineInWarehouse: PokemonInstance = {
+      ...gyarados1,
+      uid: 'a1',
+      speciesId: 'arcanine',
+    };
+
+    // Only g1, g2 in party; a1 in warehouse
+    const auras = getActivePartyTeamAuras(['p1', 'g1', 'g2'], {
+      p1: base.pokemonById['p1']!,
+      g1: gyarados1,
+      g2: gyarados2,
+      a1: arcanineInWarehouse,
+    });
+
+    expect(auras.length).toBe(1);
+    expect(auras[0]!.aura.id).toBe('rain_dance');
+
+    const fishingBonus = getGlobalBonusSummary(
+      {
+        partyUids: ['p1', 'g1', 'g2'],
+        pokemonById: {
+          p1: base.pokemonById['p1']!,
+          g1: gyarados1,
+          g2: gyarados2,
+          a1: arcanineInWarehouse,
+        },
+        collectedSpecialIds: [],
+      },
+      'fishing',
+    );
+    expect(fishingBonus.speedBonusPct).toBe(18);
+  });
+
+  it('handles special collection capture without warehouse space and repeat encounter conversion', () => {
+    const base = makeStarterSave();
+    const mewBonuses = getGlobalBonusSummary(
+      { partyUids: base.partyUids, pokemonById: base.pokemonById, collectedSpecialIds: ['mew'] },
+      'foraging',
+    );
+    expect(mewBonuses.catchRateBonusPct).toBe(20);
+    expect(mewBonuses.masteryExpBonusPct).toBe(15);
+
+    // Simulate fishing_star work_encounter_capture trait when warehouse is full
+    const fisher: PokemonInstance = {
+      ...base.pokemonById['p1']!,
+      uid: 'f1',
+      speciesId: 'squirtle',
+      innateTraits: [{ traitId: 'fishing_star', tier: 'legendary' }],
+      assignedSlotId: 'work:f1',
+    };
+    const fullSave: GameSaveState = {
+      ...base,
+      partyUids: ['f1'],
+      pokemonById: { f1: fisher },
+      activeWorkSlots: {
+        'work:f1': {
+          slotId: 'work:f1',
+          category: 'fishing',
+          taskId: 'fish_clear_stream',
+          assignedPokemonUid: 'f1',
+          progressMs: 0,
+        },
+      },
+    };
+    // Fill warehouse to max capacity (3 + 25 = 28)
+    for (let i = 0; i < 27; i++) {
+      fullSave.pokemonById[`filler-${i}`] = { ...fisher, uid: `filler-${i}` };
+    }
+
+    const ticked = advanceGameTick(fullSave, 4_000, 10_000, { rng: () => 0.05 });
+    expect(ticked.ecologyPoints).toBe(12);
   });
 });

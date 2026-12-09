@@ -10,7 +10,13 @@ import type {
   WorkshopCategory,
 } from '@/types';
 import { getBuildingLevel, getGlobalBuildingSpeedBonusPct } from './capacity';
+import type { GlobalBonusSummary } from './globalBonuses';
 import { getMasteryBonuses } from './mastery';
+
+export interface WorkEncounterTrigger {
+  chance: number;
+  speciesIds: readonly string[];
+}
 
 export interface ComputedWorkStats {
   effectiveDurationMs: number;
@@ -18,6 +24,8 @@ export interface ComputedWorkStats {
   effectiveSatietyCost: number;
   expMultiplier: number;
   speedBonusPct: number;
+  masteryExpBonusPct: number;
+  workEncounters: WorkEncounterTrigger[];
 }
 
 /**
@@ -44,6 +52,8 @@ export function collectPokemonTraitModifiers(
   doubleDropChance: number;
   satietyReducePct: number;
   expGainPct: number;
+  masteryExpBonusPct: number;
+  workEncounters: WorkEncounterTrigger[];
   activeTraitMultiplier: number;
 } {
   const activeTraitMultiplier = pokemon.activeBuffs
@@ -54,6 +64,8 @@ export function collectPokemonTraitModifiers(
   let doubleDropChance = 0;
   let satietyReducePct = 0;
   let expGainPct = 0;
+  let masteryExpBonusPct = 0;
+  const workEncounters: WorkEncounterTrigger[] = [];
 
   // 1. 先天特性（受限时料理 Buff 倍率放大）
   for (const instance of pokemon.innateTraits) {
@@ -75,6 +87,27 @@ export function collectPokemonTraitModifiers(
       case 'exp_gain_pct':
         expGainPct += val;
         break;
+      case 'mastery_exp_pct':
+        masteryExpBonusPct += val;
+        break;
+      case 'work_speed_and_double_drop': {
+        speedPct += val;
+        const secVal =
+          (def.effect.secondaryValueByTier?.[instance.tier] ?? 0) *
+          activeTraitMultiplier;
+        doubleDropChance += secVal;
+        break;
+      }
+      case 'work_encounter_capture': {
+        const pool = def.effect.encounterSpeciesIds;
+        if (pool && pool.length > 0) {
+          workEncounters.push({
+            chance: Math.min(0.5, val),
+            speciesIds: pool,
+          });
+        }
+        break;
+      }
     }
   }
 
@@ -97,6 +130,24 @@ export function collectPokemonTraitModifiers(
         case 'exp_gain_pct':
           expGainPct += val;
           break;
+        case 'mastery_exp_pct':
+          masteryExpBonusPct += val;
+          break;
+        case 'work_speed_and_double_drop': {
+          speedPct += val;
+          doubleDropChance += effect.secondaryValueByTier?.[item.tier] ?? 0;
+          break;
+        }
+        case 'work_encounter_capture': {
+          const pool = effect.encounterSpeciesIds;
+          if (pool && pool.length > 0) {
+            workEncounters.push({
+              chance: Math.min(0.5, val),
+              speciesIds: pool,
+            });
+          }
+          break;
+        }
       }
     }
   }
@@ -106,6 +157,8 @@ export function collectPokemonTraitModifiers(
     doubleDropChance: Math.min(0.95, doubleDropChance),
     satietyReducePct: Math.min(75, satietyReducePct),
     expGainPct,
+    masteryExpBonusPct,
+    workEncounters,
     activeTraitMultiplier,
   };
 }
@@ -122,6 +175,7 @@ export function calculatePokemonWorkStats(
   playerSkillLevel = 1,
   buildings: Readonly<Record<string, BuildingState>> = {},
   masteryLevel = 1,
+  globalBonuses?: GlobalBonusSummary,
 ): ComputedWorkStats {
   const mods = collectPokemonTraitModifiers(pokemon, category, nowMs);
   const mastery = getMasteryBonuses(masteryLevel);
@@ -129,6 +183,7 @@ export function calculatePokemonWorkStats(
   const pokemonLevelSpeed = (pokemon.level - 1) * 1.2;
   const playerSkillSpeed = (playerSkillLevel - 1) * 1.5;
   const buildingGlobalSpeed = getGlobalBuildingSpeedBonusPct(buildings);
+  const globalSpeed = globalBonuses?.speedBonusPct ?? 0;
 
   const speedBonusPct = Number(
     (
@@ -136,7 +191,8 @@ export function calculatePokemonWorkStats(
       playerSkillSpeed +
       buildingGlobalSpeed +
       mods.speedPct +
-      mastery.speedBonusPct
+      mastery.speedBonusPct +
+      globalSpeed
     ).toFixed(1),
   );
 
@@ -145,19 +201,31 @@ export function calculatePokemonWorkStats(
     Math.round(baseDurationMs / (1 + speedBonusPct / 100)),
   );
 
+  const totalSatietyReduce = Math.min(
+    80,
+    mods.satietyReducePct + (globalBonuses?.satietyCostReducePct ?? 0),
+  );
   const effectiveSatietyCost = Math.max(
     0.5,
-    Number((baseSatietyCost * (1 - mods.satietyReducePct / 100)).toFixed(2)),
+    Number((baseSatietyCost * (1 - totalSatietyReduce / 100)).toFixed(2)),
   );
 
   return {
     effectiveDurationMs,
     doubleDropChance: Number(
-      Math.min(0.95, mods.doubleDropChance + mastery.doubleDropChance).toFixed(4),
+      Math.min(
+        0.95,
+        mods.doubleDropChance +
+          mastery.doubleDropChance +
+          (globalBonuses?.doubleDropChance ?? 0),
+      ).toFixed(4),
     ),
     effectiveSatietyCost,
     expMultiplier: Number((1 + mods.expGainPct / 100).toFixed(3)),
     speedBonusPct,
+    masteryExpBonusPct:
+      mods.masteryExpBonusPct + (globalBonuses?.masteryExpBonusPct ?? 0),
+    workEncounters: mods.workEncounters,
   };
 }
 
@@ -173,10 +241,12 @@ export function calculateWorkshopStats(
   baseDurationMs: number,
   nowMs: number,
   masteryLevel = 1,
+  globalBonuses?: GlobalBonusSummary,
 ): {
   effectiveDurationMs: number;
   doubleOutputChance: number;
   speedBonusPct: number;
+  masteryExpBonusPct: number;
   activeAssistant: PokemonInstance | null;
 } {
   const playerLevel = state.playerSkills[category]?.level ?? 1;
@@ -184,7 +254,8 @@ export function calculateWorkshopStats(
   let speedBonusPct =
     (playerLevel - 1) * 1.5 +
     getGlobalBuildingSpeedBonusPct(state.buildings) +
-    mastery.speedBonusPct;
+    mastery.speedBonusPct +
+    (globalBonuses?.speedBonusPct ?? 0);
 
   if (category === 'crafting') {
     const lv = getBuildingLevel(state.buildings, 'crafting_workshop');
@@ -194,7 +265,11 @@ export function calculateWorkshopStats(
     speedBonusPct += lv * (BUILDINGS_REGISTRY['gourmet_kitchen']?.effectValuePerLevel ?? 10);
   }
 
-  let doubleOutputChance = category === 'construction' ? 0 : mastery.doubleDropChance;
+  let doubleOutputChance =
+    category === 'construction'
+      ? 0
+      : mastery.doubleDropChance + (globalBonuses?.doubleDropChance ?? 0);
+  let masteryExpBonusPct = globalBonuses?.masteryExpBonusPct ?? 0;
   let activeAssistant: PokemonInstance | null = null;
 
   const assistantUid = state.workshopAssistants[category];
@@ -209,6 +284,7 @@ export function calculateWorkshopStats(
       const mods = collectPokemonTraitModifiers(candidate, category, nowMs);
       // 驻场宝可梦提供基础 15% + 等级*1.2% 协助加速，并叠加其对应特性加成
       speedBonusPct += 15 + candidate.level * 1.2 + mods.speedPct;
+      masteryExpBonusPct += mods.masteryExpBonusPct;
       if (category !== 'construction') {
         doubleOutputChance = Math.min(0.85, doubleOutputChance + 0.05 + mods.doubleDropChance);
       }
@@ -224,6 +300,7 @@ export function calculateWorkshopStats(
     effectiveDurationMs,
     doubleOutputChance: Number(doubleOutputChance.toFixed(4)),
     speedBonusPct: Number(speedBonusPct.toFixed(1)),
+    masteryExpBonusPct,
     activeAssistant,
   };
 }
