@@ -23,6 +23,7 @@ export interface ComputedWorkStats {
   doubleDropChance: number;
   effectiveSatietyCost: number;
   expMultiplier: number;
+  playerExpMultiplier: number;
   speedBonusPct: number;
   masteryExpBonusPct: number;
   workEncounters: WorkEncounterTrigger[];
@@ -210,6 +211,8 @@ export function calculatePokemonWorkStats(
     Number((baseSatietyCost * (1 - totalSatietyReduce / 100)).toFixed(2)),
   );
 
+  const masteryExpMult = 1 + mastery.workExpBonusPct / 100;
+
   return {
     effectiveDurationMs,
     doubleDropChance: Number(
@@ -221,7 +224,8 @@ export function calculatePokemonWorkStats(
       ).toFixed(4),
     ),
     effectiveSatietyCost,
-    expMultiplier: Number((1 + mods.expGainPct / 100).toFixed(3)),
+    expMultiplier: Number(((1 + mods.expGainPct / 100) * masteryExpMult).toFixed(3)),
+    playerExpMultiplier: Number(masteryExpMult.toFixed(3)),
     speedBonusPct,
     masteryExpBonusPct:
       mods.masteryExpBonusPct + (globalBonuses?.masteryExpBonusPct ?? 0),
@@ -247,6 +251,7 @@ export function calculateWorkshopStats(
   doubleOutputChance: number;
   speedBonusPct: number;
   masteryExpBonusPct: number;
+  workExpMultiplier: number;
   activeAssistant: PokemonInstance | null;
 } {
   const playerLevel = state.playerSkills[category]?.level ?? 1;
@@ -301,6 +306,7 @@ export function calculateWorkshopStats(
     doubleOutputChance: Number(doubleOutputChance.toFixed(4)),
     speedBonusPct: Number(speedBonusPct.toFixed(1)),
     masteryExpBonusPct,
+    workExpMultiplier: Number((1 + mastery.workExpBonusPct / 100).toFixed(3)),
     activeAssistant,
   };
 }

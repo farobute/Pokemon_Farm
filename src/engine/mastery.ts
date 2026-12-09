@@ -11,14 +11,21 @@ export function getRequiredMasteryExpForNextLevel(level: number): number {
 }
 
 /**
- * 根据条目基础耗时与全局“高效精通”加成，计算单次完成该条目获得的专精经验
+ * 根据条目基础耗时、全局“高效精通”加成与当前条目专精等级，计算单次完成该条目获得的专精经验
+ * （参考 Melvor Idle：当前条目专精等级越高，后续获得该条目的专精经验也越快）
  */
 export function calculateMasteryExpGain(
   baseDurationMs: number,
   masteryExpBonusPct = 0,
+  currentMasteryLevel = 1,
 ): number {
   const seconds = Math.max(1, baseDurationMs / 1000);
-  const raw = Math.pow(seconds, 0.78) * 2.5 * (1 + masteryExpBonusPct / 100);
+  const levelBonusPct = getMasteryBonuses(currentMasteryLevel).masteryExpGainBonusPct;
+  const raw =
+    Math.pow(seconds, 0.78) *
+    2.5 *
+    (1 + levelBonusPct / 100) *
+    (1 + masteryExpBonusPct / 100);
   return Math.max(3, Math.round(raw));
 }
 
@@ -26,15 +33,21 @@ export function calculateMasteryExpGain(
  * 获取单条目专精等级提供的专属增益（仅对该具体条目生效）：
  * - 速度提升：每级 +0.5%（Lv.99 时 +49%）
  * - 双倍产出概率：每级 +0.25%（Lv.99 时 +24.5%）
+ * - 工作经验加成（宝可梦EXP与玩家技能EXP）：每级 +1.0%（Lv.99 时 +98%）
+ * - 专精经验加成：每级 +2.5%（Lv.99 时 +245%）
  */
 export function getMasteryBonuses(masteryLevel: number): {
   speedBonusPct: number;
   doubleDropChance: number;
+  workExpBonusPct: number;
+  masteryExpGainBonusPct: number;
 } {
   const clamped = Math.min(MAX_MASTERY_LEVEL, Math.max(1, Math.floor(masteryLevel)));
   return {
     speedBonusPct: Number(((clamped - 1) * 0.5).toFixed(1)),
     doubleDropChance: Number(((clamped - 1) * 0.0025).toFixed(4)),
+    workExpBonusPct: Number(((clamped - 1) * 1.0).toFixed(1)),
+    masteryExpGainBonusPct: Number(((clamped - 1) * 2.5).toFixed(1)),
   };
 }
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   advanceGameTick,
   applyMasteryExpGain,
+  calculateMasteryExpGain,
   calculatePokemonWorkStats,
   deductSatietyWithAutoEat,
   evolvePokemonInstance,
@@ -9,6 +10,7 @@ import {
   getActivePartyTeamAuras,
   getEcologyWarehouseExpansionCost,
   getGlobalBonusSummary,
+  getHighestInnateTraitTier,
   getMasteryEntry,
   getMaxWarehouseCapacity,
   simulateOfflineProgress,
@@ -475,5 +477,27 @@ describe('Core idle engine mechanics', () => {
     expect(
       getMasteryEntry(nextState.masteryById, 'comm_berry_supply').level,
     ).toBeGreaterThan(1);
+  });
+
+  it('scales mastery EXP and work EXP (player & Pokémon) with current mastery level and identifies highest trait tier', () => {
+    const lv1MasteryGain = calculateMasteryExpGain(4000, 0, 1);
+    const lv50MasteryGain = calculateMasteryExpGain(4000, 0, 50);
+    expect(lv50MasteryGain).toBeGreaterThan(lv1MasteryGain * 2);
+
+    const save = makeStarterSave();
+    const p1 = save.pokemonById['p1']!;
+    const lv1Work = calculatePokemonWorkStats(p1, 'foraging', 4000, 2, 2000, 1, {}, 1);
+    const lv50Work = calculatePokemonWorkStats(p1, 'foraging', 4000, 2, 2000, 1, {}, 50);
+    expect(lv50Work.expMultiplier).toBeGreaterThan(lv1Work.expMultiplier);
+    expect(lv50Work.playerExpMultiplier).toBeGreaterThan(lv1Work.playerExpMultiplier);
+
+    const mixedPoke: PokemonInstance = {
+      ...p1,
+      innateTraits: [
+        { traitId: 'forest_gatherer', tier: 'common' },
+        { traitId: 'keen_forager', tier: 'rare' },
+      ],
+    };
+    expect(getHighestInnateTraitTier(mixedPoke)).toBe('rare');
   });
 });

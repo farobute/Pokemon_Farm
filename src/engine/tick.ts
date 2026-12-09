@@ -369,10 +369,11 @@ export function advanceGameTick(
         }
       }
 
-      // 单条目专精经验与升级（受高效精通特性与藏品/超能力全局加成影响）
+      // 单条目专精经验与升级（随当前专精等级、高效精通特性与藏品/超能力全局加成提升）
       const masteryGain = calculateMasteryExpGain(
         taskMeta.baseDurationMs,
         stats.masteryExpBonusPct,
+        masteryEntry.level,
       );
       const masteryRes = applyMasteryExpGain(masteryById, slot.taskId, masteryGain);
       masteryById = masteryRes.masteryById;
@@ -394,11 +395,11 @@ export function advanceGameTick(
         exp: pokeExpRes.exp,
       };
 
-      // 玩家技能经验与升级
+      // 玩家技能经验与升级（受条目专精工作经验加成）
       const playerExpRes = applyExpGain(
         skillState.level,
         skillState.exp,
-        taskMeta.playerExpReward,
+        taskMeta.playerExpReward * stats.playerExpMultiplier,
         MAX_PLAYER_SKILL_LEVEL,
       );
       playerSkills[slot.category] = {
@@ -498,7 +499,7 @@ export function advanceGameTick(
         const pExp = applyExpGain(
           fSkill.level,
           fSkill.exp,
-          cropTask.playerExpReward,
+          cropTask.playerExpReward * stats.playerExpMultiplier,
           MAX_PLAYER_SKILL_LEVEL,
         );
         playerSkills.farming = { ...fSkill, level: pExp.level, exp: pExp.exp };
@@ -506,6 +507,7 @@ export function advanceGameTick(
         const mGain = calculateMasteryExpGain(
           cropTask.baseDurationMs,
           stats.masteryExpBonusPct,
+          masteryEntry.level,
         );
         masteryById = applyMasteryExpGain(masteryById, cropTask.id, mGain).masteryById;
 
@@ -875,7 +877,7 @@ export function advanceGameTick(
       const pExp = applyExpGain(
         commSkill.level,
         commSkill.exp,
-        tpl.rewardPlayerExp,
+        tpl.rewardPlayerExp * stats.playerExpMultiplier,
         MAX_PLAYER_SKILL_LEVEL,
       );
       playerSkills.commission = { ...commSkill, level: pExp.level, exp: pExp.exp };
@@ -883,6 +885,7 @@ export function advanceGameTick(
       const mGain = calculateMasteryExpGain(
         tpl.baseDurationMs,
         stats.masteryExpBonusPct,
+        masteryEntry.level,
       );
       masteryById = applyMasteryExpGain(masteryById, tpl.id, mGain).masteryById;
 
@@ -990,6 +993,7 @@ export function advanceGameTick(
           const mGain = calculateMasteryExpGain(
             recipe.durationMs,
             wStats.masteryExpBonusPct,
+            recipeMastery.level,
           );
           masteryById = applyMasteryExpGain(masteryById, recipe.id, mGain).masteryById;
 
@@ -998,7 +1002,7 @@ export function advanceGameTick(
           const pExp = applyExpGain(
             skillState.level,
             skillState.exp,
-            recipe.playerExpReward,
+            recipe.playerExpReward * wStats.workExpMultiplier,
             MAX_PLAYER_SKILL_LEVEL,
           );
           playerSkills[wCat] = { ...skillState, level: pExp.level, exp: pExp.exp };
@@ -1011,7 +1015,9 @@ export function advanceGameTick(
               const aExp = applyExpGain(
                 assistant.level,
                 assistant.exp,
-                recipe.assistantPokemonExpReward * (1 + mods.expGainPct / 100),
+                recipe.assistantPokemonExpReward *
+                  (1 + mods.expGainPct / 100) *
+                  wStats.workExpMultiplier,
                 MAX_POKEMON_LEVEL,
               );
               const satRes = deductSatietyWithAutoEat(

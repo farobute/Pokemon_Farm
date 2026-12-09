@@ -25,6 +25,16 @@ export function compareQualityTier(a: QualityTier, b: QualityTier): number {
 }
 
 /**
+ * 获取宝可梦个体所拥有的最高先天特性品级
+ */
+export function getHighestInnateTraitTier(pokemon: PokemonInstance): QualityTier {
+  return pokemon.innateTraits.reduce<QualityTier>(
+    (best, t) => (compareQualityTier(t.tier, best) > 0 ? t.tier : best),
+    'common',
+  );
+}
+
+/**
  * 计算从当前等级升到下一级所需的经验值（平滑指数曲线）
  * Lv.1 -> 2 需 45 EXP，Lv.15 -> 16 需 2282 EXP，Lv.35 -> 36 需 7788 EXP
  */

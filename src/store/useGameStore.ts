@@ -26,6 +26,7 @@ import {
   generateCommissionBoard,
   getBuildingLevel,
   getEcologyWarehouseExpansionCost,
+  getHighestInnateTraitTier,
   getMasteryEntry,
   getMaxActiveCommissions,
   getMaxFarmPlots,
@@ -180,6 +181,7 @@ export interface GameStore extends GameSaveState {
   moveToParty: (pokemonUid: string) => void;
   moveToWarehouse: (pokemonUid: string) => void;
   releasePokemon: (pokemonUid: string) => void;
+  releaseWarehouseByTier: (tier: 'common' | 'uncommon' | 'rare') => void;
   redeemEcologyItem: (itemId: string) => void;
   expandWarehouseWithEcologyPoints: () => void;
 }
@@ -361,10 +363,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
       const pExp = applyExpGain(
         fSkill.level,
         fSkill.exp,
-        cropTask.playerExpReward,
+        cropTask.playerExpReward * stats.playerExpMultiplier,
         MAX_PLAYER_SKILL_LEVEL,
       );
-      const mGain = calculateMasteryExpGain(cropTask.baseDurationMs);
+      const mGain = calculateMasteryExpGain(
+        cropTask.baseDurationMs,
+        stats.masteryExpBonusPct,
+        masteryEntry.level,
+      );
       const mRes = applyMasteryExpGain(state.masteryById, cropTask.id, mGain);
 
       plots[plotIndex] = {
@@ -1023,6 +1029,44 @@ export const useGameStore = create<GameStore>((set, get) => ({
             timestampMs: now,
             kind: 'system' as const,
             message: `将 Lv.${poke.level} ${spName} 放归自然保护区，获得 +${gainedPts} 生态研究点数。`,
+          },
+          ...state.activityLogs,
+        ].slice(0, 30),
+      };
+    }),
+
+  releaseWarehouseByTier: (tier) =>
+    set((state) => {
+      const partySet = new Set(state.partyUids);
+      const targets = Object.values(state.pokemonById).filter(
+        (p) => !partySet.has(p.uid) && getHighestInnateTraitTier(p) === tier,
+      );
+      if (targets.length === 0) return state;
+
+      const pokemonById = { ...state.pokemonById };
+      const inventory = { ...state.inventory };
+      let totalGainedPts = 0;
+
+      for (const poke of targets) {
+        if (Object.keys(pokemonById).length <= 1) break;
+        if (poke.heldItemId) {
+          inventory[poke.heldItemId] = (inventory[poke.heldItemId] ?? 0) + 1;
+        }
+        totalGainedPts += calculateReleaseEcologyPoints(poke);
+        delete pokemonById[poke.uid];
+      }
+
+      const now = Date.now();
+      return {
+        pokemonById,
+        inventory,
+        ecologyPoints: state.ecologyPoints + totalGainedPts,
+        activityLogs: [
+          {
+            id: `rel-batch-${now}-${tier}`,
+            timestampMs: now,
+            kind: 'system' as const,
+            message: `批量放归 ${targets.length} 只【${TIER_LABELS[tier]}】词条宝可梦至自然保护区，共获得 +${totalGainedPts} 生态研究点数。`,
           },
           ...state.activityLogs,
         ].slice(0, 30),

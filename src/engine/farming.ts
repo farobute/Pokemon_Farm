@@ -16,6 +16,7 @@ export interface PassiveFarmStats {
   speedBonusPct: number;
   effectiveSatietyCost: number;
   expMultiplier: number;
+  playerExpMultiplier: number;
   masteryExpBonusPct: number;
   supervisorActive: boolean;
 }
@@ -97,13 +98,16 @@ export function calculatePassiveFarmPlotStats(
     Number((cropTask.satietyCostPerAction * (1 - satietyReducePct / 100)).toFixed(2)),
   );
 
+  const masteryExpMult = 1 + mastery.workExpBonusPct / 100;
+
   return {
     effectiveDurationMs,
     doubleDropChance: Number(Math.min(0.95, doubleDropChance).toFixed(4)),
     yieldMultiplier,
     speedBonusPct: Number(speedBonusPct.toFixed(1)),
     effectiveSatietyCost,
-    expMultiplier: Number((1 + expGainPct / 100).toFixed(3)),
+    expMultiplier: Number(((1 + expGainPct / 100) * masteryExpMult).toFixed(3)),
+    playerExpMultiplier: Number(masteryExpMult.toFixed(3)),
     masteryExpBonusPct,
     supervisorActive,
   };

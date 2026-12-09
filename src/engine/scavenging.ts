@@ -12,6 +12,7 @@ export interface ScavengingComputedStats {
   doubleDropChance: number;
   effectiveSatietyCost: number;
   expMultiplier: number;
+  playerExpMultiplier: number;
   masteryExpBonusPct: number;
   speedBonusPct: number;
 }
@@ -57,6 +58,7 @@ export function calculateScavengingStats(
     doubleDropChance: baseStats.doubleDropChance,
     effectiveSatietyCost: baseStats.effectiveSatietyCost,
     expMultiplier: baseStats.expMultiplier,
+    playerExpMultiplier: baseStats.playerExpMultiplier,
     masteryExpBonusPct: baseStats.masteryExpBonusPct,
     speedBonusPct: baseStats.speedBonusPct,
   };

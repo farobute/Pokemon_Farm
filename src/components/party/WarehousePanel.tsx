@@ -5,6 +5,7 @@ import {
   compareQualityTier,
   ECOLOGY_WAREHOUSE_EXPANSION_STEP,
   getEcologyWarehouseExpansionCost,
+  getHighestInnateTraitTier,
   getMaxPartyCapacity,
   getMaxWarehouseCapacity,
 } from '@/engine';
@@ -30,6 +31,7 @@ export function WarehousePanel() {
   const moveToParty = useGameStore((s) => s.moveToParty);
   const moveToWarehouse = useGameStore((s) => s.moveToWarehouse);
   const releasePokemon = useGameStore((s) => s.releasePokemon);
+  const releaseWarehouseByTier = useGameStore((s) => s.releaseWarehouseByTier);
   const expandWarehouseWithEcologyPoints = useGameStore(
     (s) => s.expandWarehouseWithEcologyPoints,
   );
@@ -47,8 +49,24 @@ export function WarehousePanel() {
   );
   const canExpandWarehouse = ecologyPoints >= expansionCost;
 
-  const warehousePokemons = Object.values(pokemonById)
-    .filter((p) => !partyUids.includes(p.uid))
+  const allWarehouse = Object.values(pokemonById).filter(
+    (p) => !partyUids.includes(p.uid),
+  );
+
+  const batchSummaryByTier = (['common', 'uncommon', 'rare'] as const).map(
+    (tier) => {
+      const list = allWarehouse.filter(
+        (p) => getHighestInnateTraitTier(p) === tier,
+      );
+      const pts = list.reduce(
+        (sum, p) => sum + calculateReleaseEcologyPoints(p),
+        0,
+      );
+      return { tier, count: list.length, pts };
+    },
+  );
+
+  const warehousePokemons = allWarehouse
     .filter((p) => {
       if (workFilter === 'all') return true;
       return SPECIES_REGISTRY[p.speciesId]?.workCapabilities.includes(workFilter);
@@ -181,6 +199,30 @@ export function WarehousePanel() {
           <option value="level">按等级从高到低</option>
           <option value="dex">按图鉴编号排序</option>
         </select>
+      </div>
+
+      {/* 按最高特性品级一键批量放生栏 */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/90 bg-slate-900/60 px-4 py-2.5 text-xs">
+        <span className="font-semibold text-slate-300">
+          🧹 快捷清理仓库（仅放生最高词条为对应品级的仓库个体，携带道具自动归还）：
+        </span>
+        <div className="flex flex-wrap gap-2">
+          {batchSummaryByTier.map(({ tier, count, pts }) => (
+            <button
+              key={tier}
+              type="button"
+              disabled={count === 0}
+              onClick={() => releaseWarehouseByTier(tier)}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                count > 0
+                  ? `${TIER_BADGE_CLASSES[tier]} hover:brightness-125`
+                  : 'cursor-not-allowed border-slate-800 bg-slate-950/50 text-slate-600'
+              }`}
+            >
+              一键放生{TIER_LABELS[tier]} ({count}只 · +{pts}🌿)
+            </button>
+          ))}
+        </div>
       </div>
 
       {warehousePokemons.length === 0 ? (
